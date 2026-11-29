@@ -13,6 +13,8 @@
  */
 import { createCrystalFacade } from '../facade.js'
 import { createComparePageAdapter } from '../adapters/compare-page-adapter.js'
+import { createCatalog } from '../../../packages/agent-core/core/catalog.js'
+import { registerCrystalSkills } from '../skills.js'
 import { readFileSync } from 'node:fs'
 import { validate, listActions, LAYER_PROPS } from '../actions.js'
 import { assertModuleContract } from '../../../packages/module-contract/index.js'
@@ -870,6 +872,32 @@ section('晶胞裁剪 ⇒ 实际模型（CPK）')
     resolveEffectiveModelType(false, 'cpk') === 'cpk')
   check('裁剪关 + 模型缺省 ⇒ 球棍',
     resolveEffectiveModelType(false, undefined) === 'ballStick')
+}
+
+// ---------------------------------------------------------------------------
+console.log('【⑩ 学科专属技能：数原子 / 讲空隙】')
+// ---------------------------------------------------------------------------
+{
+  const cat = createCatalog({ key: 'name' })
+  const added = registerCrystalSkills(cat)
+  check('技能装得进目录', added >= 1, String(added))
+  const sk = cat.load('countAtoms')
+  check('countAtoms 技能存在', !!sk, JSON.stringify(cat.ids()))
+  check('标题/说明是文案而不是 i18n 键名',
+    !!sk && !String(sk.title).startsWith('crystal.t.') && !String(sk.desc).startsWith('crystal.t.'),
+    sk && String(sk.title))
+  check('步骤是数组且够细（>=6 步）', !!sk && Array.isArray(sk.steps) && sk.steps.length >= 6,
+    sk && sk.steps && sk.steps.length)
+  check('步骤里明确要求"主动并排 Cu"（不依赖学生点名）',
+    !!sk && sk.steps.some((x) => /并排|openCompareView/.test(String(x))))
+  check('步骤里合入了晶胞裁剪（1/8）',
+    !!sk && sk.steps.some((x) => /裁剪|partialAtoms/.test(String(x))))
+  check('技能提醒不许报总数',
+    !!sk && Array.isArray(sk.cautions) && sk.cautions.some((x) => /总数|4\s*\+\s*4/.test(String(x))),
+    sk && sk.cautions)
+  // 幂等：重复注册不报错、条数不翻倍
+  registerCrystalSkills(cat)
+  check('重复注册是幂等的', cat.count() === 1, String(cat.count()))
 }
 
 console.log(`\n${'═'.repeat(60)}`)

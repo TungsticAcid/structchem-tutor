@@ -22,6 +22,8 @@ import './i18n.js'
 import './i18n-h5.js'
 import { t, tr, trDeep } from './i18n-live.js'
 import { createCrystalFacade } from './facade.js'
+// ★ 学科专属教学法技能（数原子/讲空隙）：清单常驻、正文按需 loadSkill
+import { registerCrystalSkills } from './skills.js'
 import { createCrystalTools } from './tools.js'
 import { createTeachTools } from './teach-tools.js'
 import { createCompareTools } from './compare-tools.js'
@@ -72,6 +74,12 @@ export function createModule(opts = {}) {
   // ★ 装配期核对"宿主给够了没有"。**过一遍 trDeep**：degraded 的说明文字会经
   //   壳显示给用户，而它在装配那一刻才被读出来——放过它就会在英文界面里留中文。
   const hostReport = trDeep(enforceHostRequirements('crystal', opts, HOST_REQUIREMENTS))
+  /**
+   * ★★ 2026-12-05：把**学科专属**的「数原子 / 讲空隙」技能装进宿主给的技能目录。
+   *   放在 createModule 里而不是只由宿主注册：模块自己的教学法由模块自己带，
+   *   换宿主（测试、H5、其它壳）也拿得到；重复注册是幂等的。
+   */
+  registerCrystalSkills(opts.skills)
   const catalog = opts.catalog || []
   const facade = createCrystalFacade(opts)
   const tools = createCrystalTools({ facade, loadData: opts.loadData, catalog })
