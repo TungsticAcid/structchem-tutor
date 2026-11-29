@@ -344,7 +344,27 @@ let lastDemoId = null
       b.onclick = fn
       return b
     }
-    demoPrev = mkAct('◀ 上一步', () => SB && SB.prev())
+    /**
+     * ★★ 2026-12-05：`prev()` 现在可能在跨页回退时返回 Promise（要先导航、等目标页挂上）。
+     *   这里统一 `await`，并做三件事：
+     *     ① 点击后立刻置灰 —— 导航期间第二次点击不能并发改 index；
+     *     ② 失败时**如实给出原因**（原先直接丢弃返回值，学生只看到"点了没反应"）；
+     *     ③ 结束后按 `state().canPrev` 恢复可用状态（成功/失败都以引擎为准）。
+     */
+    demoPrev = mkAct('◀ 上一步', async () => {
+      if (!SB) return
+      demoPrev.disabled = true
+      let r
+      try {
+        r = await SB.prev()
+      } catch (e) {
+        r = { ok: false, error: String((e && e.message) || e) }
+      }
+      if (r && r.ok === false && r.error) addChip(r.error, 'warn')
+      try {
+        demoPrev.disabled = !(typeof SB.state === 'function' && SB.state().canPrev)
+      } catch (e) { /* 状态查询失败：保持置灰，宁可让学生再点一次「重新演示」 */ }
+    })
     demoNext = mkAct('下一步 ▶', () => SB && SB.next(), 'primary')
     demoAuto = mkAct('连续播放', () => SB && SB.autoPlay())
     // ★ 「⏸ 逐步」是**连播切回逐步的唯一出口**。没有它，学生点过一次「连续播放」
@@ -2762,7 +2782,14 @@ let lastDemoId = null
     demoBar.classList.remove('hidden', 'done', 'bad')
     demoIdx.textContent = T('已退回 · 已完成 {index}/{total} 步', { index: evt.index, total: evt.total })
     setBarMode('manual')
-    demoPrev.disabled = !(evt.index > 0)
+    /**
+     * ★ 用引擎的 `state().canPrev`，不要再用 `evt.index > 0` 自己推：
+     *   第 1 步（index=1）已经不允许回退（退到 0 是「回到演示前」的语义），
+     *   而跨页目标页不可导航时也会禁用 —— 两处判据只有引擎知道。
+     */
+    demoPrev.disabled = !(SB && typeof SB.state === 'function'
+      ? SB.state().canPrev
+      : evt.index > 1)
     // ★ 主文字显示"现在**停在**哪儿"（`at`），而不是"下一步要重播什么"（`step`）。
     //   若两者是同一句旁白，退回前后文字不变，学生会以为"上一步没生效"（实测反馈）。
     const at = evt.at || {}
@@ -2869,7 +2896,10 @@ let lastDemoId = null
     demoNextHint.classList.add('hidden')
     demoBar.classList.remove('hidden')
     setBarMode('done')
-    demoPrev.disabled = !(evt && evt.canPrev !== false && qTotalOf(evt) > 0)
+    // ★ 同上：以引擎的 canPrev 为准（第 1 步 / 跨页目标不可导航时如实禁用）
+    demoPrev.disabled = !(SB && typeof SB.state === 'function'
+      ? SB.state().canPrev
+      : (evt && evt.canPrev !== false && qTotalOf(evt) > 1))
     /**
      * ★★ 2026-11-27（用户："在库页问对比，没有跳转"）：**"演示完成"是假话**的时候要说清楚。
      *   动作可能因为"当前页面没有可驱动的视图"而整步失败，若这里仍写"演示完成"，

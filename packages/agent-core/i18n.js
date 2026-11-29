@@ -96,6 +96,19 @@ export const zh = {
   'agent.sb.prevAuto': '自动连播中无法回退，请先切到手动逐步',
   'agent.sb.prevPlaying': '当前步骤正在播放，请稍候再回退',
   'agent.sb.prevFirst': '已经是第一步了',
+  'agent.sb.prevBusy': '正在回退，请稍候',
+  /**
+   * ★ 2026-12-05：stop()/新回合会清空队列与快照，此时 prev 已无数据可用。
+   *   原先复用的是「当前没有可回退的演示」，被误读成"按钮坏了"；这里说清"演示已结束"。
+   */
+  'agent.sb.prevEnded': '演示已结束（已停止），没有可回退的步骤；可先「↩ 回到演示前」或重新播放这条演示',
+  /** 目标快照在另一个页面，而宿主没有可靠的导航能力（或目标页不可用）——如实拒绝 */
+  'agent.sb.prevRoute': '这一步在另一个页面，当前无法安全回退（页面没有就绪或缺少导航能力）',
+  /** 跨页导航/落状态期间演示被停止或改写：这份快照已作废，不能落到新画面上 */
+  'agent.sb.prevStale': '回退过程中演示已被停止或改写，这一步没有生效',
+  /** restore 返回失败：不许把 index 先减了、画面上却什么都没回去 */
+  'agent.sb.prevRestoreFailed': '还原这一步的画面失败，已停在本步',
+  'agent.sb.prevNoSnapshot': '这一步没有可还原的快照（模块未提供回退状态）',
   'agent.sb.overflow': '超出单条演示的步数上限（{max}），未入队',
   'agent.sb.queued': '已入队 {queued} 步（共 {total} 步）。',
   'agent.sb.queuedManual':
@@ -583,6 +596,12 @@ export const en = {
   'agent.sb.prevAuto': 'Cannot step back during continuous playback — switch to step-by-step first',
   'agent.sb.prevPlaying': 'The current step is still playing; wait a moment before stepping back',
   'agent.sb.prevFirst': 'This is already the first step',
+  'agent.sb.prevBusy': 'Stepping back is in progress; please wait',
+  'agent.sb.prevEnded': 'The demonstration has ended (stopped); there are no steps to step back to. Use "Back to before the demo" or replay it first',
+  'agent.sb.prevRoute': 'That step lives on another page; it cannot be safely restored right now (the page is not ready or navigation is unavailable)',
+  'agent.sb.prevStale': 'The demonstration was stopped or changed while stepping back, so this step did not take effect',
+  'agent.sb.prevRestoreFailed': 'Restoring the picture for that step failed; the demonstration stayed on the current step',
+  'agent.sb.prevNoSnapshot': 'That step has no snapshot to restore (the module does not provide reversible state)',
   'agent.sb.overflow': 'Exceeds the step limit of one demonstration ({max}); not queued',
   'agent.sb.queued': 'Queued {queued} step(s) ({total} in total).',
   // ★ 英文句间要有空格，而中文这句是直接接在上一句后面的 —— 故把分隔空格放在

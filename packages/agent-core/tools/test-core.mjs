@@ -2847,6 +2847,222 @@ function backtickLinesBetween(src, from, to) {
   }
 }
 
+// ============================================================================
+section('storyboard：「上一步」的边界与跨页回退（回归）')
+// ============================================================================
+{
+  const tick = () => new Promise((r) => setTimeout(r, 8))
+  /**
+   * 造一个带"路由"的最小视图：
+   *   · 第 1 步在 `#/viewer/a`；
+   *   · 第 2 步把页面切到 `#/compare/a?b=c`（模拟 openCompareView）；
+   *   · 之后各步都留在对比页。
+   * `capture()` 与宿主一样把 `route` 一并存进快照，`restore()` 只改状态（不导航）。
+   */
+  const mk = (extra = {}) => {
+    const calls = []
+    const st = { route: '#/viewer/a', value: 0 }
+    const sb = createStoryboard(Object.assign({
+      validate: (name, p) => ({ params: p || {} }),
+      applyStep: async (name, params) => {
+        calls.push('apply:' + name)
+        if (params && params.value != null) st.value = params.value
+        if (params && params.route) st.route = params.route
+        return { ok: true }
+      },
+      capture: () => ({ module: 'm', route: st.route, state: { route: st.route, value: st.value } }),
+      restore: (s) => {
+        calls.push('restore:' + s.state.value + '@' + st.route)
+        st.value = s.state.value
+        st.route = s.state.route
+        return { ok: true }
+      },
+      getRoute: () => st.route,
+      getDefaultPlayback: () => 'manual',
+    }, extra))
+    return { sb, st, calls }
+  }
+  const STEPS = [
+    { action: 'one', params: { value: 1 } },
+    { action: 'two', params: { value: 2, route: '#/compare/a?b=c' } },
+    { action: 'three', params: { value: 3 } },
+  ]
+
+  // ---- ① 第 1 步：按钮禁用 / prev 无副作用 ----
+  {
+    const { sb, calls } = mk()
+    await sb.applySequence(STEPS)
+    await tick()
+    const s0 = sb.state()
+    const p0 = sb.prev()
+    check('第 1 步：canPrev 为假（按钮应禁用）', s0.index === 1 && s0.canPrev === false,
+      JSON.stringify({ index: s0.index, canPrev: s0.canPrev }))
+    check('第 1 步：prev 被拒绝且 index 不变', p0.ok === false && sb.state().index === 1,
+      JSON.stringify(p0))
+    check('第 1 步：prev 没有触发任何 restore（不许撤掉第一步）',
+      !calls.some((c) => c.startsWith('restore')), JSON.stringify(calls))
+    sb.stop()
+  }
+
+  // ---- ② 跨页回退：先导航，等页面就绪后再落状态 ----
+  {
+    const binds = []
+    const s2 = { route: '#/viewer/a', value: 0 }
+    const sb2 = createStoryboard({
+      validate: (name, p) => ({ params: p || {} }),
+      applyStep: async (name, params) => {
+        binds.push('apply:' + name)
+        if (params && params.value != null) s2.value = params.value
+        if (params && params.route) s2.route = params.route
+        return { ok: true }
+      },
+      capture: () => ({ module: 'm', route: s2.route, state: { route: s2.route, value: s2.value } }),
+      restore: (snap) => {
+        binds.push('restore:' + snap.state.value + '@' + s2.route)
+        s2.value = snap.state.value
+        s2.route = snap.state.route
+        return { ok: true }
+      },
+      getRoute: () => s2.route,
+      navigate: async (route) => {
+        binds.push('navigate:' + route)
+        await tick()
+        s2.route = route
+        return true
+      },
+      canNavigate: (r) => /^#\/(viewer|compare)\//.test(r),
+      getDefaultPlayback: () => 'manual',
+    })
+    await sb2.applySequence(STEPS)
+    await tick()
+    sb2.next(); await tick()
+    sb2.next(); await tick()
+    check('跨页用例：已播到对比页第 3 步', sb2.state().index === 3 && s2.route === '#/compare/a?b=c',
+      JSON.stringify({ index: sb2.state().index, route: s2.route }))
+    const p1 = sb2.prev()
+    check('同页回退仍是同步返回（不破坏既有调用协议）',
+      p1 && typeof p1.then !== 'function' && p1.ok === true && sb2.state().index === 2,
+      JSON.stringify(p1))
+    const p2 = sb2.prev()
+    check('跨页回退返回 Promise（需要等目标页挂上）',
+      !!p2 && typeof p2.then === 'function')
+    const r2 = await p2
+    const navAt = binds.indexOf('navigate:#/viewer/a')
+    const restAt = binds.indexOf('restore:1@#/viewer/a')
+    check('跨页回退：真的导航回 viewer 并落到第 1 步',
+      r2.ok === true && s2.route === '#/viewer/a' && sb2.state().index === 1,
+      JSON.stringify({ r2, route: s2.route, index: sb2.state().index }))
+    check('跨页回退：顺序是"先导航、后 restore"',
+      navAt >= 0 && restAt > navAt, JSON.stringify(binds))
+    const p3 = sb2.prev()
+    check('跨页回到第 1 步后不能再退（边界）',
+      p3.ok === false && sb2.state().index === 1, JSON.stringify(p3))
+    sb2.stop()
+  }
+
+  // ---- ③ 无导航能力：如实禁用，不许把单视图状态套到别的页面 ----
+  {
+    const { sb, st } = mk()
+    await sb.applySequence(STEPS.slice(0, 2))
+    await tick()
+    sb.next(); await tick()      // 执行第 2 步 → 切到对比页
+    const before = { index: sb.state().index, route: st.route, value: st.value }
+    check('跨页且宿主无导航能力：canPrev 为假（如实禁用）',
+      before.index === 2 && sb.state().canPrev === false,
+      JSON.stringify({ index: before.index, canPrev: sb.state().canPrev }))
+    const p = sb.prev()
+    check('跨页且宿主无导航能力：prev 拒绝且页面/状态/index 都不变',
+      p.ok === false && sb.state().index === before.index && st.route === before.route && st.value === before.value,
+      JSON.stringify({ p, now: { index: sb.state().index, route: st.route, value: st.value } }))
+    sb.stop()
+  }
+
+  // ---- ④ restore 失败：不许先把 index 减了、画面却留在原地 ----
+  {
+    const { sb } = mk({ restore: () => false })
+    await sb.applySequence(STEPS)
+    await tick()
+    sb.next(); await tick()
+    sb.next(); await tick()
+    check('restore 失败用例：先到第 3 步', sb.state().index === 3)
+    const p = sb.prev()
+    check('restore 返回失败时：prev 报错且 index 不退（不假装成功）',
+      p.ok === false && sb.state().index === 3, JSON.stringify({ p, index: sb.state().index }))
+    sb.stop()
+  }
+
+  // ---- ⑤ stop() 之后：明确"演示已结束"，不装作用到了数据 ----
+  {
+    const { sb } = mk()
+    await sb.applySequence(STEPS)
+    await tick()
+    sb.stop()
+    const p = sb.prev()
+    check('停止后 prev 明确报"演示已结束"（不是模糊的"没有可回退"）',
+      p.ok === false && /结束/.test(String(p.error || '')), JSON.stringify(p))
+    sb.stop()
+  }
+
+  // ---- ⑥ 连点：index 单调、停在第一步，不越界 ----
+  {
+    const names = ['a', 'b', 'c', 'd', 'e', 'f']
+    const { sb } = mk()
+    await sb.applySequence(names.map((n, i) => ({ action: n, params: { value: i + 1 } })))
+    await tick()
+    for (let i = 1; i < names.length; i++) { sb.next(); await tick() }
+    const seen = [sb.state().index]
+    const results = []
+    for (let i = 0; i < 10; i++) {
+      results.push(sb.prev())
+      seen.push(sb.state().index)
+      await tick()
+    }
+    const monotonic = seen.every((n, i) => i === 0 || n <= seen[i - 1])
+    check('连点 10 次「上一步」：index 单调不增且不越界（最终停在 1）',
+      monotonic && sb.state().index === 1, JSON.stringify(seen))
+    check('连点越过第一步的调用都返回失败（不静默吞掉）',
+      results.slice(5).every((r) => r.ok === false), JSON.stringify(results.map((r) => r.ok)))
+    sb.stop()
+  }
+
+  // ---- ⑦ 跨页导航期间挡住「下一步」，避免队列在换页途中继续跑 ----
+  {
+    const s3 = { route: '#/viewer/a', value: 0 }
+    let releaseNav = null
+    const sb3 = createStoryboard({
+      validate: (name, p) => ({ params: p || {} }),
+      applyStep: async (name, params) => {
+        if (params && params.value != null) s3.value = params.value
+        if (params && params.route) s3.route = params.route
+        return { ok: true }
+      },
+      capture: () => ({ module: 'm', route: s3.route, state: { route: s3.route, value: s3.value } }),
+      restore: (snap) => { s3.value = snap.state.value; s3.route = snap.state.route; return { ok: true } },
+      getRoute: () => s3.route,
+      navigate: (route) => new Promise((resolve) => {
+        releaseNav = () => { s3.route = route; resolve(true) }
+      }),
+      canNavigate: () => true,
+      getDefaultPlayback: () => 'manual',
+    })
+    await sb3.applySequence(STEPS)
+    await tick()
+    sb3.next(); await tick()      // 第 2 步 → 对比页（此时停在「下一步」闸门上等第 3 步）
+    const p = sb3.prev()          // 跨页回退，导航挂起
+    const n = sb3.next()          // 导航途中点「下一步」必须被挡住
+    check('跨页回退导航中：next 被拒绝（不释放闸门）',
+      n && n.ok === false && sb3.state().waitingForUser === true,
+      JSON.stringify({ n, waiting: sb3.state().waitingForUser }))
+    check('跨页回退导航中：index 尚未提前改变', sb3.state().index === 2,
+      JSON.stringify({ index: sb3.state().index }))
+    if (releaseNav) releaseNav()
+    const r = await p
+    check('跨页回退导航完成后：落到目标页与目标步', r.ok === true && s3.route === '#/viewer/a' && sb3.state().index === 1,
+      JSON.stringify({ r, route: s3.route, index: sb3.state().index }))
+    sb3.stop()
+  }
+}
+
 console.log(`test-core 结果：通过 ${pass} 项，失败 ${fail} 项`)
 console.log('═'.repeat(60))
 process.exit(fail ? 1 : 0)

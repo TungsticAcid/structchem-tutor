@@ -64,6 +64,16 @@ export function createStoryboard(opts = {}) {
   const {
     validate, applyStep, describe, capture, restore,
     getDefaultPlayback, onStop, timers,
+    /**
+     * ★★ 2026-12-05：「上一步」跨页回退所需的两个宿主能力。
+     *   · `getRoute()`   —— 此刻浏览器落在哪条路由（形如 `#/viewer/naCl`）；
+     *   · `navigate(route)` —— 把页面换到该路由并**等到目标页真正挂上**，返回是否成功。
+     *   不注入时退回旧行为（只还原状态、不换页），并**禁用**跨页那一步的回退
+     *   （见 `canRestoreAt`）—— 不能假装成功。
+     */
+    getRoute, navigate,
+    /** `canNavigate(route)`：同步判断某条快照路由是否支持回退（缺省时按 `navigate` 存在与否判断） */
+    canNavigate,
   } = opts
   /**
    * 动作词汇表。★ 可变：多模块共用一个引擎时，切换模块必须换词汇表——
@@ -86,6 +96,37 @@ export function createStoryboard(opts = {}) {
     if (typeof describe === 'function') return describe(name, params)
     const v = vocabulary[name]
     return (v && v.label) || name
+  }
+
+  /** 当前路由（宿主注入；未注入时退回旧行为：没有"跨页"这个概念） */
+  function currentRoute() {
+    if (typeof getRoute !== 'function') return ''
+    try { return String(getRoute() || '') } catch (e) { return '' }
+  }
+
+  /** 这份快照是否来自另一个页面（需要先导航、再落状态） */
+  function routeDiffers(snap) {
+    const target = snap && snap.route ? String(snap.route) : ''
+    const cur = currentRoute()
+    return !!(target && cur && target !== cur)
+  }
+
+  /**
+   * 能否安全回退到 `snapshots[target]`。
+   *
+   * ★ 三条判据缺一不可：① 快照真的存在；② 同页；或 ③ 跨页时宿主提供了导航能力。
+   *   缺任意一条都**如实禁用**，而不是"点了没反应/把单视图状态套到对比页上"。
+   */
+  function canRestoreAt(target) {
+    if (target < 0 || target >= snapshots.length) return false
+    const snap = snapshots[target]
+    if (!snap) return false
+    if (!routeDiffers(snap)) return true
+    if (typeof navigate !== 'function') return false
+    if (typeof canNavigate === 'function') {
+      try { return !!canNavigate(snap.route) } catch (e) { return false }
+    }
+    return true
   }
 
   // ---------------------------------------------------------------------------
@@ -141,6 +182,13 @@ export function createStoryboard(opts = {}) {
   let manual = true             // true=等用户点「下一步」；false=自动连播
   let atGate = false            // 是否正停在闸门上（只有此时才允许回退）
   let snapshots = []            // 每步执行前的快照，专供「上一步」
+  /**
+   * ★★ 2026-12-05：跨页回退正在导航中。
+   *   导航是异步的（要等目标页挂载），期间必须挡住第二次「上一步」与「下一步」，
+   *   否则两个动作会交叉：队列下标被连减、状态落到了错的页面/队列上。
+   */
+  let prevBusy = false
+
   /**
    * ★★ 2026-10-14：**这条演示是不是"自己播完的"**（连播一路走到底，学生没插手）。
    *
@@ -333,15 +381,45 @@ export function createStoryboard(opts = {}) {
   function releaseGate() { if (gateResolve) { const r = gateResolve; gateResolve = null; r() } }
 
   /** 用户点了「下一步」 */
-  function next() { selfFinished = false; atGate = false; releaseGate() }
+  function next() {
+    // 跨页回退正在导航：此时放行闸门会让旧队列在换页途中继续跑，必须挡住。
+    if (prevBusy) return { ok: false, error: t('agent.sb.prevBusy') }
+    selfFinished = false; atGate = false; releaseGate()
+    return { ok: true }
+  }
 
   /** 用户点了「连续播放」：后续步骤不再等确认 */
   function autoPlay() {
+    if (prevBusy) return { ok: false, error: t('agent.sb.prevBusy') }
     manual = false
     selfFinished = false          // 学生碰了节奏 ⇒ 之后"播完"是他的选择，不再自动续写
     atGate = false
     if (playing) emitProgress({ phase: 'auto', index: qIndex + 1, total: qTotal })
     releaseGate()
+    return { ok: true }
+  }
+
+  /**
+   * 把「退回」事件发出去（同步路径与跨页异步路径共用）。
+   *
+   * `at` / `step` 两个字段分开，别混为一个：
+   *   · `at` —— 退回之后画面**停在**哪一步（该步已执行、效果还在）。主文字要显示它，
+   *     否则会出现"点一下上一步、文字没变"：done 时显示的是最后一步的旁白，
+   *     而 `step`（下一步要重播的那步）恰好也是那一步的旁白，看起来像没动
+   *     （实测反馈：要退两下文字才变）。
+   *   · `step` —— 下一步会**重播**的那步（给学生"点下一步会发生什么"的预告）。
+   */
+  function emitBack(index) {
+    emitProgress({
+      phase: 'back', index, total: queue.length,
+      canPrev: canRestoreAt(index - 1),
+      at: queue[index - 1]
+        ? { action: queue[index - 1].name, label: label(queue[index - 1].name, queue[index - 1].params), speech: queue[index - 1].speech }
+        : null,
+      step: queue[index]
+        ? { action: queue[index].name, label: label(queue[index].name, queue[index].params), speech: queue[index].speech }
+        : null,
+    })
   }
 
   /**
@@ -357,37 +435,105 @@ export function createStoryboard(opts = {}) {
    *   此刻演示已经停了，学生想回退是明确意图，自动切回手动逐步即可。
    */
   function prev() {
-    if (!queue.length) return { ok: false, error: t('agent.sb.noPrev') }
+    /**
+     * ★★ 2026-12-05：两条新的硬边界（都来自实测报告）：
+     *   ① **第 1 步不能退**：`qIndex === 1` 时再退就是"演示前"，那不是「上一步」，
+     *      而是「↩ 回到演示前」的语义。原实现会悄悄把第一步撤掉（实测：
+     *      index 1 → 0，layersOn 从演示后的三元组变回演示前的五元组），
+     *      按钮却一直可用 —— 学生以为只是"回看第一步"，画面却回到了演示前。
+     *   ② **队列已清空（stop / 新回合）不能退**：给一句明确原因，而不是和"没有快照"
+     *      混用同一条模糊提示。
+     */
+    if (prevBusy) return { ok: false, error: t('agent.sb.prevBusy') }
+    if (!queue.length) return { ok: false, error: t('agent.sb.prevEnded') }
     selfFinished = false                // 学生动手回退 ⇒ 这条演示不再"自动续写"
     if (playing && !manual && !atGate) {
       return { ok: false, error: t('agent.sb.prevAuto') }
     }
     if (playing && !atGate) return { ok: false, error: t('agent.sb.prevPlaying') }
-    if (qIndex <= 0) return { ok: false, error: t('agent.sb.prevFirst') }
+    if (qIndex <= 1) return { ok: false, error: t('agent.sb.prevFirst') }
+    const target = qIndex - 1
+    const snap = snapshots[target]
+    if (!snap) {
+      trace({ k: 'prevReject', target, reason: 'noSnapshot', snapCount: snapshots.length, curRoute: currentRoute() })
+      return { ok: false, error: t('agent.sb.prevNoSnapshot') }
+    }
+    if (!canRestoreAt(target)) {
+      trace({
+        k: 'prevReject', target, reason: 'route', snapCount: snapshots.length, hasSnap: true,
+        snapRoute: snap.route || '', curRoute: currentRoute(),
+        canNav: typeof canNavigate === 'function'
+          ? (() => { try { return !!canNavigate(snap.route) } catch (e) { return 'throw: ' + ((e && e.message) || e) } })() : null,
+      })
+      return { ok: false, error: t('agent.sb.prevRoute') }
+    }
+
+    /**
+     * ★★ 2026-12-05（用户："演示打开对比模式后，点「上一步」回不到非对比模式"）：
+     *   快照里带了 `route`，但原实现只 `restore(snapshot)`、从不换页 ——
+     *   于是从对比页退到"进入对比页之前"那一步时，页面仍停在 `#/compare/...`，
+     *   而还原的是**查看页的快照**（没有 `compareSides`）。模块的 restoreState
+     *   只能按单视图去套两侧 ⇒ 两侧被同一份状态覆盖，对照关系当场丢失。
+     *   ⇒ 跨页那一步：先请宿主导航并**等目标页挂上**，再落状态；失败就如实报错，
+     *     不改 index、不假装成功。失败/中断时 `prevBusy` 在 finally 里释放。
+     */
+    if (routeDiffers(snap)) {
+      prevBusy = true
+      const gen = generation
+      const fromRoute = currentRoute()
+      return (async () => {
+        let navOk = false
+        try {
+          navOk = await navigate(snap.route)
+        } catch (e) {
+          navOk = false
+        }
+        try {
+          if (!navOk) {
+            // 目标页没就绪：尽量把页面换回原处，再如实报"无法安全回退"。
+            if (fromRoute) { try { await navigate(fromRoute) } catch (e) { /* 忽略 */ } }
+            return { ok: false, error: t('agent.sb.prevRoute') }
+          }
+          /**
+           * 导航期间可能发生 `stop()` / 新演示 / 其他节奏操作 ⇒ 这份快照已作废。
+           * 判据同时看运行代号、队列与下标：任一变了都不许把旧状态落到新画面上。
+           */
+          if (gen !== generation || !queue.length || qIndex !== target + 1) {
+            return { ok: false, error: t('agent.sb.prevStale') }
+          }
+          const restored = typeof restore === 'function' ? !!restore(snap) : true
+          if (!restored) {
+            /**
+             * 页面已经换过去了、状态却落不下去：**不能把 index 留在"旧页面那一步"**，
+             * 否则下一步会在一张不相干的页面上执行。尽量把页面换回原处，再如实报错。
+             */
+            if (fromRoute) { try { await navigate(fromRoute) } catch (e) { /* 回不去也只能如实报错 */ } }
+            return { ok: false, error: t('agent.sb.prevRestoreFailed') }
+          }
+          if (!manual) manual = true
+          qIndex = target
+          if (!playing) {
+            playing = true
+            runQueue(generation, true, true)
+          }
+          emitBack(target)
+          return { ok: true, index: qIndex, total: queue.length }
+        } finally {
+          prevBusy = false
+        }
+      })()
+    }
+
+    // 同页：保持同步（既有调用方/测试都按同步返回值使用，别改成全异步）
+    const restored = typeof restore === 'function' ? !!restore(snap) : true
+    if (!restored) return { ok: false, error: t('agent.sb.prevRestoreFailed') }
     if (!manual) manual = true          // 播完回退 → 回到手动逐步，canPrev/canNext 同步一致
-    qIndex--
-    if (typeof restore === 'function') restore(snapshots[qIndex])
+    qIndex = target
     if (!playing) {
       playing = true
-      runQueue(generation, true, true)   // 先停在闸门上，不立刻执行；★ paced 必须 true（见下）
+      runQueue(generation, true, true)   // 先停在闸门上，不立刻执行；★ paced 必须 true
     }
-    emitProgress({
-      phase: 'back', index: qIndex, total: queue.length,
-      /**
-       * ★ 两个字段分开，别混为一个：
-       *   · `at` —— 退回之后画面**停在**哪一步（该步已执行、效果还在）。主文字要显示它，
-       *     否则会出现"点一下上一步、文字没变"：done 时显示的是最后一步的旁白，
-       *     而 `step`（下一步要重播的那步）恰好也是那一步的旁白，看起来像没动
-       *     （实测反馈：要退两下文字才变）。
-       *   · `step` —— 下一步会**重播**的那步（给学生"点下一步会发生什么"的预告）。
-       */
-      at: queue[qIndex - 1]
-        ? { action: queue[qIndex - 1].name, label: label(queue[qIndex - 1].name, queue[qIndex - 1].params), speech: queue[qIndex - 1].speech }
-        : null,
-      step: queue[qIndex]
-        ? { action: queue[qIndex].name, label: label(queue[qIndex].name, queue[qIndex].params), speech: queue[qIndex].speech }
-        : null,
-    })
+    emitBack(target)
     return { ok: true, index: qIndex, total: queue.length }
   }
 
@@ -403,8 +549,10 @@ export function createStoryboard(opts = {}) {
       // ★ 不再要求 `manual`：判据是"有没有停着可供回退的状态"。
       //   连播中（playing 且不在闸门）自然为 false；播完后为 true，与 prev() 的
       //   新判据一致 —— 否则会出现"按钮灰着但命令其实允许"或反之的不一致。
-      canPrev: qIndex > 0 && (!playing || atGate),
-      canNext: atGate && qIndex < queue.length,
+      // ★ 2026-12-05：`qIndex > 1` —— 第 1 步没有"上一步"可退（退到 0 等于「回到演示前」）。
+      //   另外：目标快照跨页而宿主没有导航能力时，也如实禁用（见 canRestoreAt）。
+      canPrev: !prevBusy && qIndex > 1 && (!playing || atGate) && canRestoreAt(qIndex - 1),
+      canNext: !prevBusy && atGate && qIndex < queue.length,
       canReplay: !playing && queue.length > 0,  // 播完后可重播
       /**
        * ★ 是否可以「回到演示前」。
@@ -857,7 +1005,8 @@ export function createStoryboard(opts = {}) {
       if (!skipGate && !ff && (manual || forceGate)) {
         atGate = true
         emitProgress({
-          phase: 'waiting', index: qIndex, total: queue.length, canPrev: qIndex > 0,
+          phase: 'waiting', index: qIndex, total: queue.length,
+          canPrev: qIndex > 1 && canRestoreAt(qIndex - 1),
           next: {
             action: queue[qIndex].name,
             label: label(queue[qIndex].name, queue[qIndex].params),
@@ -950,7 +1099,8 @@ export function createStoryboard(opts = {}) {
      */
     const selfDone = !manual
     emitProgress({
-      phase: 'done', total: qTotal, canReplay: queue.length > 0, canPrev: qIndex > 0,
+      phase: 'done', total: qTotal, canReplay: queue.length > 0,
+      canPrev: qIndex > 1 && canRestoreAt(qIndex - 1),
       // ★ 有步骤没执行成功时要一起报出去：否则演示条只写「演示完成」，
       //   学生看不出"刚才那一步其实什么都没发生"（见 renderDone 的失败文案）。
       failed: failed.length, firstError: (failed[0] && failed[0].error) || '',
@@ -1117,6 +1267,7 @@ export function createStoryboard(opts = {}) {
   /** 跳回队列中的第 i 步（手动、且当前没在跑时才允许） */
   function jumpTo(i) {
     const n = Number(i)
+    if (prevBusy) return { ok: false, error: t('agent.sb.prevBusy') }
     if (!queue.length) return { ok: false, error: t('agent.sb.noJump') }
     if (!manual) return { ok: false, error: t('agent.sb.jumpAuto') }
     if (playing && !atGate) return { ok: false, error: t('agent.sb.jumpPlaying') }

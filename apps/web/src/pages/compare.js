@@ -385,6 +385,14 @@ export class ComparePage {
         ? { thetaDeg: vs.thetaDeg, phiDeg: vs.phiDeg } : null,
       autoRotate: !!(vs && vs.autoRotate),
       autoRotateSpeed: vs && typeof vs.autoRotateSpeed === 'number' ? vs.autoRotateSpeed : null,
+      /**
+       * ★★ 2026-12-05：**两侧各自的完整相机/视角状态**。
+       *   原先逐侧只记了晶体自身 rotation 与 autoRotate；而相机轨道角、缩放、平移
+       *   （`theta/phi/radius/panOffset/crystalQuat/frustumSize`）只有左侧那份进了
+       *   快照顶层 —— 于是「上一步」在对比页只把左侧相机拉回去，右侧仍停在当前角度/缩放，
+       *   两侧看起来不再对称。这里逐侧带出，由 restoreState 逐侧回设。
+       */
+      viewState: vs || null,
     }
   }
 

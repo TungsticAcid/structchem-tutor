@@ -128,6 +128,13 @@ export function createCrystalFacade(opts = {}) {
       cellDisplayMode: props.cellDisplayMode,
       cellDisplayModeNote: props.cellDisplayMode === 'primitive' ? tr('当前显示原胞（最小重复单元）') : tr('当前显示惯用晶胞（教材上画的那个）'),
       hiddenElements,
+      /**
+       * ★★ 2026-12-05：高亮此前**没进快照**，于是「上一步」退到"高亮之前/之后"时
+       *   画面上的高亮不会跟着变（实测：从演示完成退回第 8 步，该步的 Na 高亮回不来）。
+       *   `null`/空数组都表示"没有高亮"，还原时按快照值显式回设。
+       */
+      highlightElements: (props.highlightElements && props.highlightElements.length)
+        ? [...props.highlightElements] : null,
       view: viewState
         ? { theta: round(viewState.theta), phi: round(viewState.phi), radius: round(viewState.radius) }
         : null,
@@ -513,15 +520,39 @@ export function createCrystalFacade(opts = {}) {
              */
             try {
               if (snapSide.rotation && typeof view.setRotation === 'function') {
-                view.setRotation(snapSide.rotation, { side: s })
+                /**
+                 * ★★ 2026-12-05（实测：「上一步」跨页前先开了自动旋转，退回后左侧角度
+                 *   回到 0°、右侧却停在 18.4°）：快照里的逐侧角度字段是
+                 *   `{ thetaDeg, phiDeg }`（`sideSnapshot()` 的口径），而 `setRotation`
+                 *   认的是 `{ theta, phi }`。原样传进去两个参数都是 undefined ⇒
+                 *   画布保持当前角度，**逐侧角度永远回不去**，且不报错。
+                 *   左侧之所以看起来对了，只是因为末尾 `setViewState(viewState)` 顺手
+                 *   把左侧（主口径）的角度设了回去；右侧没有 viewState 可回 ⇒ 留下旧角。
+                 */
+                view.setRotation({ theta: snapSide.rotation.thetaDeg, phi: snapSide.rotation.phiDeg }, { side: s })
               }
               if (typeof snapSide.autoRotate === 'boolean' && typeof view.setAutoRotate === 'function') {
                 view.setAutoRotate(snapSide.autoRotate, snapSide.autoRotateSpeed, { side: s })
+              }
+              /**
+               * ★ 完整相机状态（轨道角 / 缩放 / 平移 / 视锥）逐侧回设。
+               *   没有它时右侧相机会停在"退回去之前"的角度与缩放（左侧有顶层 viewState
+               *   兜底、右侧没有）。旧快照没有 `viewState` ⇒ 跳过，保留上面的角度回设。
+               */
+              if (snapSide.viewState && typeof view.setSideViewState === 'function') {
+                view.setSideViewState(s, snapSide.viewState)
               }
             } catch (e) { /* 角度回不去不影响其它字段的回退 */ }
           }
           if (state.viewState && typeof view.setViewState === 'function') {
             try { view.setViewState(state.viewState) } catch (e) { /* 视角回不去不该让整次回退失败 */ }
+          }
+          /**
+           * ★ 高亮是**两侧共享**的状态（不在 compareSides 里），显式回设；
+           *   只在快照带了这个字段时做，旧快照保持现状。
+           */
+          if (Object.prototype.hasOwnProperty.call(state, 'highlightElements')) {
+            try { view.setProps({ highlightElements: state.highlightElements || null }) } catch (e) { /* 高亮回不去不致命 */ }
           }
           return failed === 2 ? { ok: false, error: tr('还原失败') } : { ok: true }
         }
@@ -584,6 +615,10 @@ export function createCrystalFacade(opts = {}) {
         try {
           if (typeof view.setViewState === 'function') view.setViewState(state.viewState)
         } catch (e) { /* 视角还原失败不该让整个回退失败——图层已经回去了 */ }
+      }
+      // ⑦ 高亮（单视图）：与图层/显隐一样属于"上一步必须回去"的画面状态
+      if (Object.prototype.hasOwnProperty.call(state, 'highlightElements')) {
+        try { view.setProps({ highlightElements: state.highlightElements || null }) } catch (e) { /* 忽略 */ }
       }
       return { ok: true }
     },

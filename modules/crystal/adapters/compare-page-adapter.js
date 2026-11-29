@@ -161,6 +161,17 @@ export function createComparePageAdapter(page) {
       return c && typeof c.applyViewState === 'function' ? c.applyViewState(state) : false
     },
 
+    /**
+     * ★ 逐侧回设**完整相机状态**（供「上一步」/「回到演示前」在对比页用）。
+     *   上面那个 `setViewState` 只回设左侧（主口径）；右侧原先没有任何回设入口，
+     *   于是回退后右侧的相机角度/缩放会留在"退回前"的样子（实测两侧不再对称）。
+     *   与逐侧 rotation 一样走 silent 的 `applyViewState`，不会把状态复制到另一侧。
+     */
+    setSideViewState: (side, state) => {
+      const c = side === 'right' ? page._rightCanvas : page._leftCanvas
+      return !!(c && typeof c.applyViewState === 'function' && c.applyViewState(state))
+    },
+
     /** 门面用它作为 DOM 事件的宿主（onAction 的事件绑定） */
     getContainer: () => {
       const c = canvasOf()

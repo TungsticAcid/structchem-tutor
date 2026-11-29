@@ -168,6 +168,14 @@ function createLazyView() {
       const a = getCrystalAdapter()
       return a && typeof a.setViewState === 'function' ? a.setViewState(s) : false
     },
+    /**
+     * ★ 对比页的**逐侧相机状态**回设（2026-12-05，「上一步」把两侧视角一起退回去）。
+     *   与 applySideProps 同理：代理的接口面必须跟上适配器，漏一个只会静默不生效。
+     */
+    setSideViewState: (side, s) => {
+      const a = getCrystalAdapter()
+      return !!(a && typeof a.setSideViewState === 'function' && a.setSideViewState(side, s))
+    },
     getContainer: () => {
       const a = getCrystalAdapter()
       return a ? a.getContainer() : null
@@ -834,6 +842,65 @@ function rememberCrystal(id) {
 }
 
 /**
+ * 这条路由是不是"可驱动的三维视图页"（查看页 / 对比页）。
+ * ★ 供分镜的 `canNavigate()` 同步判断「上一步」能不能跨页回退：
+ *   不支持的页面（库页、门户）如实禁用，而不是点了再失败。
+ */
+function isSnapshotRoute(route) {
+  const p = String(route || '').replace(/^#/, '').split('?')[0]
+  return p.startsWith('/viewer/') || p.startsWith('/compare/')
+}
+
+/**
+ * 按快照里的 `route` 把页面换回去，并**等到目标页真正挂上**。
+ *
+ * ★★ 2026-12-05（用户："演示打开对比模式后，点「上一步」回不到非对比模式"）：
+ *   分镜的「上一步」一直只还原视图状态，不换页 —— 跨页演示退到"跨页之前"那一步时，
+ *   页面还停在对比页，而还原的是查看页快照。模块只能把单视图状态按对比页的两侧套，
+ *   对照关系当场丢失（实测：hash 仍是 `#/compare/naCl?b=fcc`，两侧都变成查看页状态）。
+ *
+ * 就绪判据与 `ensureModuleReady` 同一套，不能只看"有晶体适配器"：
+ *   ① 完整 hash（含 `?b=`）等于目标；② 已挂载适配器的种类与目标路由一致；
+ *   ③ 适配器存在。
+ * ★ 用 router.replace 而不是压栈：演示会反复换页，压栈会让浏览器「返回」退很多步。
+ *
+ * @param {string} route 快照里的路由（`#/viewer/naCl` / `#/compare/naCl?b=fcc`）
+ * @returns {Promise<boolean>} 目标页是否真的就绪
+ */
+async function ensureSnapshotRoute(route) {
+  const raw = String(route || '')
+  if (!raw) return false
+  const hash = raw.startsWith('#') ? raw : '#' + raw
+  const path = hash.slice(1).split('?')[0]
+  const want = path.startsWith('/compare/') ? 'compare'
+    : path.startsWith('/viewer/') ? 'viewer' : ''
+  if (!want) return false
+
+  const mountedKind = () => {
+    const ad = getCrystalAdapter()
+    const pr = ad && typeof ad.getProps === 'function' ? ad.getProps() : null
+    if (!pr) return ''
+    if (pr.mode === 'compare') return 'compare'
+    return pr.crystalId ? 'viewer' : ''
+  }
+  const ready = () => {
+    const cur = (typeof location !== 'undefined' && location.hash) || ''
+    if (cur !== hash) return false
+    return !!getCrystalAdapter() && mountedKind() === want
+  }
+  if (ready()) return true
+  if (((typeof location !== 'undefined' && location.hash) || '') !== hash) {
+    router.replace(hash.slice(1))
+  }
+  const t0 = Date.now()
+  while (Date.now() - t0 < 8000) {
+    await new Promise((r) => { setTimeout(r, 120) })
+    if (ready()) return true
+  }
+  return false
+}
+
+/**
  * 把某个模块的页面**叫回来**（切路由 + 等它的运行时挂上），返回是否就绪。
  *
  * ★ 动作属于模块 X 而 X 的页面已卸载时，`facade.canApplyActions()` 为假，
@@ -1102,6 +1169,14 @@ const app = createAgentApp({
    *   "用户在模块外"就只能以"不在页面上"失败收场。
    */
   ensureModuleReady: (id, hint) => ensureModuleReady(id, hint),
+  /**
+   * ★ 分镜「上一步」的跨页回退（2026-12-05）：快照里带着 route，
+   *   prev 需要"读当前路由 / 切回去并等目标页挂上 / 事先判断能不能切"。
+   *   这三件事都依赖宿主的路由与页面注册表，故在这里注入（中枢不硬编码宿主函数名）。
+   */
+  getRoute: () => ((typeof location !== 'undefined' && location.hash) || ''),
+  ensureSnapshotRoute: (route) => ensureSnapshotRoute(route),
+  canNavigateSnapshot: (route) => isSnapshotRoute(route),
   /**
    * ★ 中枢在"当前没有活跃模块"时用它回落到最近一个场景模块
    *   （门户页上继续改画面：`sceneModuleId()` 拿不到 activeId 就用它）。

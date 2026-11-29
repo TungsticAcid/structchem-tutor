@@ -720,6 +720,26 @@ export function createAgentApp(opts = {}) {
       }
     },
     getDefaultPlayback: () => (settings.get().playback === 'auto' ? 'auto' : 'manual'),
+    /**
+     * ★★ 2026-12-05（用户："演示打开对比模式后，点「上一步」回不到非对比模式"）：
+     *   快照里一直带着 `route`（见下面的 capture），但 `restore` 只还原视图、**不换页**。
+     *   跨页演示（nacl-share-count 第 6 步、nacl-cu-voids 第 1 步）退到"跨页之前"时，
+     *   页面停在对比页，而落下去的是查看页快照 ⇒ 单视图状态被套到两侧。
+     *   ⇒ 由宿主提供三件事（它们都依赖宿主的路由/页面知识，中枢不该硬编码）：
+     *     · `getRoute()`              此刻落在哪条路由；
+     *     · `ensureSnapshotRoute(route)` 切到该路由并**等目标页挂上**（返回 Promise<boolean>）；
+     *     · `canNavigateSnapshot(route)` 同步判断该路由是否可回退。
+     *   未提供时 storyboard 退回旧行为（只还原状态），并**禁用**跨页那一步的回退。
+     */
+    getRoute: typeof opts.getRoute === 'function'
+      ? () => opts.getRoute()
+      : undefined,
+    navigate: typeof opts.ensureSnapshotRoute === 'function'
+      ? (route) => opts.ensureSnapshotRoute(route)
+      : undefined,
+    canNavigate: typeof opts.canNavigateSnapshot === 'function'
+      ? (route) => opts.canNavigateSnapshot(route)
+      : undefined,
   })
 
   /**

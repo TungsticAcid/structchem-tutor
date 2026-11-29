@@ -256,6 +256,43 @@ section('applyActions：校验在前、落到视图在后')
       rBlank.ok === true, JSON.stringify(rBlank))
   }
 
+  /**
+   * ★★ 2026-12-05：「上一步」在对比页的逐侧回退还有两处静默丢失：
+   *   ① `sideSnapshot.rotation` 是 `{thetaDeg, phiDeg}`，而 `setRotation` 认 `{theta, phi}`，
+   *      原样透传 ⇒ 两侧晶体角度都回不去（右侧尤其明显：左侧还有顶层 viewState 兜底）；
+   *   ② 逐侧只记了 rotation/autoRotate，**完整相机状态**只有左侧那份进了快照顶层，
+   *      右侧相机在回退后停在当前角度/缩放。
+   *   这两条都不报错，只是两侧不再对称 —— 用真视图的调用参数钉住。
+   */
+  {
+    const calls = []
+    const viewC = mkView()
+    viewC.props.crystalId = 'naCl'
+    viewC.props.crystalIdB = 'fcc'
+    viewC.props.sides = {
+      left: { crystalId: 'naCl', rotation: { thetaDeg: 30, phiDeg: 10 }, autoRotate: false, viewState: { theta: 0.3, phi: 0.4, radius: 20 } },
+      right: { crystalId: 'fcc', rotation: { thetaDeg: 120, phiDeg: 60 }, autoRotate: true, autoRotateSpeed: 18, viewState: { theta: 1.2, phi: 0.7, radius: 25 } },
+    }
+    viewC.applySideProps = () => true
+    viewC.setSideViewState = (side, state) => { calls.push({ k: 'sideViewState', side, state }); return true }
+    viewC.setViewState = (state) => { calls.push({ k: 'viewState', state }); return true }
+    const FC = createCrystalFacade({ view: viewC, catalog: CATALOG, loadData: () => ({}) })
+    const snapC = FC.getSnapshot()
+    check('对比页快照逐侧带完整相机状态（否则右侧相机回不去）',
+      !!snapC.compareSides.left.viewState && !!snapC.compareSides.right.viewState)
+    const rC = FC.restoreState(snapC)
+    const rots = viewC.calls.filter((c) => c.setRotation)
+    const sideVs = calls.filter((c) => c.k === 'sideViewState')
+    check('逐侧 rotation 被换算成 setRotation 的 theta/phi（不是原样透传 thetaDeg/phiDeg）',
+      rC.ok === true && rots.length === 2
+        && rots.some((c) => c.opts && c.opts.side === 'left' && c.setRotation.theta === 30 && c.setRotation.phi === 10)
+        && rots.some((c) => c.opts && c.opts.side === 'right' && c.setRotation.theta === 120 && c.setRotation.phi === 60),
+      JSON.stringify(rots))
+    check('逐侧相机状态经 setSideViewState 回设（左右各一次）',
+      sideVs.length === 2 && sideVs.some((c) => c.side === 'left') && sideVs.some((c) => c.side === 'right'),
+      JSON.stringify(sideVs))
+  }
+
   // ★ 切晶体是换一张干净底图：不继承点阵点/特殊图层/90% 透明度
   view.userChanges({ showLatticePoints: true, opacity: 0.9, showOctahedral: true })
   F.applyActions([{ action: 'loadCrystal', params: { crystalId: 'fcc' } }])
