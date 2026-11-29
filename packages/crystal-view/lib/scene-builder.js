@@ -3,6 +3,7 @@
  * 从晶体JSON数据构建Three.js场景图，支持CPK/球棍两种模型
  */
 import { fractionalToCartesian, getCellVertices, getCellEdges, getCellCenteredOffset, detectLatticeType, getExplicitLatticeType, latticePointPositions } from './geometry-utils'
+import { resolveEffectiveModelType } from './model-mode.js'
 import elementsData from '../data/elements.js'
 import { getElementColor as getUserElementColor, getVisualColor } from '../data/settings.js'
 
@@ -49,6 +50,18 @@ export function buildCrystalScene(crystalData, THREE, options = {}) {
   const mode = (options.cellMode === 'motif' || options.cellMode === 'fullCell')
     ? 'conventional' : cellDisplayMode
 
+  /**
+   * ★★ 2026-12-03：**建模入口统一裁决 effectiveModel**（详见 lib/model-mode.js）。
+   *
+   *   为什么不能只在调用方改 `options.modelType`：scene-builder 里用到 modelType 的
+   *   不止一处 —— 半径系数（sizeFactor）、球棍的杆/键（buildBondCylinders）、
+   *   氢键（buildHydrogenBondLines）、原子标签的贴球面偏移 —— 任何一处漏改，
+   *   画面就会出现「球是 CPK 大小、杆却还在」这种半吊子状态。
+   *   调用方（查看页 / 对比页 / 工具脚本）只要如实传**用户选的** modelType 和
+   *   partialAtoms，这里统一决定这一次到底按哪种模型建几何。
+   */
+  const effectiveModel = resolveEffectiveModelType(partialAtoms, modelType)
+
   // 双层 Group：外层负责旋转（世界原点=晶胞中心），内层负责偏移定位
   const crystalRoot = new THREE.Group()
   const offset = getCellCenteredOffset(crystalData.lattice)
@@ -57,7 +70,7 @@ export function buildCrystalScene(crystalData, THREE, options = {}) {
   crystalRoot.add(contentGroup)
 
   // 计算原子缩放因子（CPK 空间填充模型使用晶体数据中的 cpkScale 缩放显示）
-  const sizeFactor = modelType === 'ballStick' ? BALL_STICK_FACTOR : (crystalData.cpkScale || 1.0)
+  const sizeFactor = effectiveModel === 'ballStick' ? BALL_STICK_FACTOR : (crystalData.cpkScale || 1.0)
   const activeScale = atomScale * sizeFactor
 
   // 估计算数坐标中最大原子半径（用于展开相邻晶胞原子）
@@ -89,8 +102,19 @@ export function buildCrystalScene(crystalData, THREE, options = {}) {
     atoms = expandAtomsToCell(shiftedAtoms, pad, crystalData)
   }
 
-  // 裁剪平面位于晶体笛卡尔空间（contentGroup 局部帧）
-  // miniprogram 的 WebGLClipping 仅用视图矩阵变换平面，因此须提供世界空间平面
+  /**
+   * 裁剪平面与原子位置**必须在同一帧**：都在 contentGroup 的局部帧
+   * （= 晶体笛卡尔空间，原点在惯用胞的 (0,0,0) 顶点）里构造。
+   *
+   * ★ 关于 fractionalShift（「变换晶胞原点」）：它移动的是**胞内内容**，晶胞本身
+   *   （格子、六个面、线框）不动 —— 这正是「换原点」的语义（换个顶点当原点，
+   *   晶胞体积与位置不变）。所以裁剪平面**不应该**再加 shift；原子已经按 shift
+   *   平移并包回 [0,1)，两边仍在同一帧。把 shift 也加到平面上，反而会把胞壁
+   *   推到原子外面，球心落到壁外 ⇒ 整颗被切掉、只剩一个切面（薄片）。
+   *   实际切口因此正好是：顶点占 1/8、棱中点占 1/4、面心占 1/2（体积比例）。
+   * ★ miniprogram 的 WebGLClipping 仅用视图矩阵变换平面，因此 material 上
+   *   最终要提供世界空间平面（见 applyWorldClipPlanes）。
+   */
   const needClipPlanes = partialAtoms
   const allClipPlanes = needClipPlanes ? getCellClipPlanes(crystalData, offset, THREE, mode) : null
   const clipPlanes = allClipPlanes || []
@@ -98,8 +122,8 @@ export function buildCrystalScene(crystalData, THREE, options = {}) {
 
   const groups = {}
 
-  // 构建原子
-  groups.atoms = buildAtoms(atoms, crystalData.lattice, THREE, activeScale, opacity, partialAtoms, highlightElements)
+  // 构建原子（裁剪资格按「球体是否真的碰到胞壁」逐个判定，见 buildAtoms）
+  groups.atoms = buildAtoms(atoms, crystalData.lattice, THREE, activeScale, opacity, partialAtoms, highlightElements, allClipPlanes)
   contentGroup.add(groups.atoms)
 
   // 原子名称标签（始终构建，通过 visible 控制显示）
@@ -114,7 +138,9 @@ export function buildCrystalScene(crystalData, THREE, options = {}) {
   }
 
   // 球棍模型：化学键（手动裁剪 + 端盖，仅非边界原子处截断）
-  if (modelType === 'ballStick') {
+  // ★ 裁剪时 effectiveModel 恒为 cpk ⇒ 不会建杆：球棍的细杆被胞面截断会留下断头，
+  //   正是用户看到的「小球 + 断杆」。
+  if (effectiveModel === 'ballStick') {
     const bondData = { ...crystalData, atoms, _fractionalShift: fractionalShift }
     if (molecularExpandedBonds) {
       bondData._expandedBonds = molecularExpandedBonds
@@ -166,12 +192,22 @@ export function buildCrystalScene(crystalData, THREE, options = {}) {
 
   // 裁剪面填充cap（仅原子，不含空隙）：仅晶胞裁剪启用时
   if (partialAtoms && allClipPlanes) {
-    groups.clipCaps = buildClippingCaps(atoms, crystalData.lattice, offset, THREE, sizeFactor, atomScale, allClipPlanes)
+    groups.clipCaps = buildClippingCaps(atoms, crystalData.lattice, THREE, sizeFactor, atomScale, allClipPlanes)
     if (groups.clipCaps) {
       contentGroup.add(groups.clipCaps)
       // cap 与原子共享同一套裁剪平面，统一由 clipMaterials 管理旋转更新
       if (groups.clipCaps.userData.capMaterials) {
         groups.atoms.userData.clipMaterials.push(...groups.clipCaps.userData.capMaterials)
+        /**
+         * ★★ 2026-12-03：**必须再 apply 一次**。
+         *   上面那次 applyWorldClipPlanes 发生在 cap 建出来之前，那时 cap 材质
+         *   还没进 clipMaterials ⇒ 它们的 clippingPlanes 是空的。若交给调用方
+         *   再补一次（viewer-canvas 确实会补），一旦走了别的调用路径（工具脚本、
+         *   对比页的新入口、以后的复用方）就会漏 ⇒ **cap 圆片不会被别的胞壁裁掉**：
+         *   顶点处会看到一整片圆盘横在晶胞里 —— 正是用户说的「薄片」。
+         *   建模函数自己收尾，谁也不依赖谁。
+         */
+        applyWorldClipPlanes(groups.atoms, crystalRoot, THREE)
       }
     }
   }
@@ -180,7 +216,12 @@ export function buildCrystalScene(crystalData, THREE, options = {}) {
 
   const useLocalClipping = allClipPlanes && allClipPlanes.length > 0
 
-  return { crystalRoot, groups, suggestedRadius, clipPlanes, useLocalClipping }
+  /**
+   * effectiveModelType：这一次**真正**用于建几何的模型（裁剪时恒为 'cpk'）。
+   * 调用方（面板/对比页标签）应当显示它，而不是用户原始选择，
+   * 否则会出现「画面是 CPK、面板还高亮球棍、标签写着球棍」。
+   */
+  return { crystalRoot, groups, suggestedRadius, clipPlanes, useLocalClipping, effectiveModelType: effectiveModel }
 }
 
 // ==================== 晶胞裁剪平面 ====================
@@ -1023,14 +1064,32 @@ function isOnBoundary(f) {
 }
 
 /**
- * 构建裁剪面填充（cap disc）：为边界原子在与晶胞面相切处生成彩色圆片
- * cap 与原子共享裁剪平面，使得顶点处仅显示 1/4 圆，棱中点处仅显示 1/2 圆
+ * 构建裁剪面填充（cap disc）：为**确实被胞壁切到**的原子，在切面处生成彩色圆片。
+ *
+ * ★ 为什么必须有 cap：WebGL 的裁剪只丢弃片元、不会「封口」。不补切面的话，
+ *   切开处是个洞，看进去是球壳的背面（被背面剔除后就是空的）——学生看到的
+ *   就是「只剩一圈边、里面什么都没有」，与「实心球被切开」的直觉不符。
+ *
+ * ★ 帧：这里和原子用**同一个 local 帧**（contentGroup 局部 = 晶体笛卡尔），
+ *   平面也是同一组（getCellClipPlanes 的输出，法向指向胞内），
+ *   所以球心距离 / 切面半径 / 圆片位置天然一致 —— 不存在「平面按未平移晶格算、
+ *   原子已按 fractionalShift 移动」的错位：fractionalShift 平移的是内容，
+ *   晶胞（以及胞壁平面）不动（见 buildCrystalScene 里的说明）。
+ *
+ * ★ cap 的半径 = 球在该平面上的截面半径 √(r²−d²)；d 取**有向**距离，
+ *   所以「球心在胞外、球体伸进胞内」的原子，切面同样落在胞壁内侧，不会跑出去。
+ *   圆片的朝向取平面法向（朝胞内），再整体沿法向偏移 0.02 防 z-fighting。
+ *
+ * ★ cap 材质也会并入 clipMaterials（见 buildCrystalScene），于是同一个圆片
+ *   还会被其余 5 个胞壁裁掉：顶点处剩 1/4 圆、棱中点处剩 1/2 圆、面心处整圆，
+ *   与对应的 1/8 / 1/4 / 1/2 球严丝合缝。
  */
-function buildClippingCaps(atomGroups, lattice, offset, THREE, sizeFactor, atomScale, clipPlanes) {
+function buildClippingCaps(atomGroups, lattice, THREE, sizeFactor, atomScale, clipPlanes) {
   const group = new THREE.Group()
   if (!clipPlanes || clipPlanes.length === 0) return group
 
   const capMaterials = {}  // element → shared MeshBasicMaterial
+  const _center = new THREE.Vector3()
 
   for (const atomGroup of atomGroups) {
     const positions = atomGroup.positions
@@ -1052,10 +1111,12 @@ function buildClippingCaps(atomGroups, lattice, offset, THREE, sizeFactor, atomS
 
     for (let i = 0; i < positions.length; i++) {
       const cart = fractionalToCartesian(positions[i], lattice)
-      const atomCenter = new THREE.Vector3(cart.x, cart.y, cart.z)
+      _center.set(cart.x, cart.y, cart.z)
+      // 与 buildAtoms 完全同一个判据：只有真的被裁剪的原子才配切面
+      if (!needsCellClip(_center, cartR, clipPlanes)) continue
 
       for (const plane of clipPlanes) {
-        const dist = plane.distanceToPoint(atomCenter)
+        const dist = plane.distanceToPoint(_center)
         if (Math.abs(dist) >= cartR) continue
         const capR = Math.sqrt(Math.max(0, cartR * cartR - dist * dist))
         if (capR < 0.005) continue
@@ -1063,11 +1124,11 @@ function buildClippingCaps(atomGroups, lattice, offset, THREE, sizeFactor, atomS
         const capGeom = new THREE.CircleGeometry(capR, 16)
         const capMesh = new THREE.Mesh(capGeom, capMat)
 
-        // cap 偏移 0.02 防止 z-fighting，renderOrder = 1 确保在原子之后渲染
-        capMesh.position.copy(atomCenter.clone().addScaledVector(plane.normal, -dist + 0.02))
+        // 沿法向（朝胞内）挪 0.02：既防与球面 z-fighting，又保证它落在胞内不被自己裁掉
+        capMesh.position.copy(_center).addScaledVector(plane.normal, -dist + 0.02)
 
         const q = new THREE.Quaternion().setFromUnitVectors(
-          new THREE.Vector3(0, 0, 1), plane.normal.clone()
+          new THREE.Vector3(0, 0, 1), plane.normal
         )
         capMesh.quaternion.copy(q)
         capMesh.renderOrder = 1
@@ -1083,12 +1144,43 @@ function buildClippingCaps(atomGroups, lattice, offset, THREE, sizeFactor, atomS
 
 // ==================== 原子渲染 ====================
 
-function buildAtoms(atomGroups, lattice, THREE, sizeFactor, opacity = 0.0, partialAtoms = false, highlightElements = null) {
+/**
+ * 判断某颗原子这次是否**必须被裁剪**。
+ *
+ * ★★ 2026-12-03（用户："裁剪后部分原子变成薄片 / 有球伸出晶胞"）：
+ *   原先这里用的是**分数坐标边界**（某个分量 ≤0.02 或 ≥0.98）来挑材质。
+ *   这个判据对「顶点/棱/面心」这些特殊位置成立，但对**普通位置的大球**是错的：
+ *   例如金红石里的 O 在 (0.805, 0.195, 0.5)，三个分数坐标都不在边界上，
+ *   于是拿了「不裁剪」的材质；可它的半径 1.35 Å 已经伸出 x=0 / y=0 两个胞壁
+ *   0.45 Å —— 结果球体直接穿出晶胞，还在胞壁上留下一圈只有切面没有球的 cap。
+ *   反过来，判据也不认「球心在胞外、但球体伸进胞内」的情况（兜底要求）。
+ *
+ *   ⇒ 正确判据只看**几何**：球心到任一胞壁平面的有向距离 < 球半径 ⇒ 这颗球
+ *     与胞壁有交，必须走可裁剪材质。距离为负（球心在胞外）时当然也 < r，
+ *     所以「球心在胞外但球体与胞相交」同样会被裁剪，胞内那部分照常保留、
+ *     cap 也由 buildClippingCaps 正常生成。
+ *   ⇒ 球体完全落在胞内（所有距离都 > r）的原子不裁剪，避免在球面上切出
+ *     无意义的接缝。
+ *
+ * @param {THREE.Vector3} center 原子球心（contentGroup 局部帧 = 晶体笛卡尔）
+ * @param {number} radius 原子球半径（已含 atomScale / CPK 系数）
+ * @param {THREE.Plane[]|null} clipPlanes 晶体笛卡尔帧的胞壁平面
+ */
+function needsCellClip(center, radius, clipPlanes) {
+  if (!clipPlanes || clipPlanes.length === 0) return false
+  for (const plane of clipPlanes) {
+    if (plane.distanceToPoint(center) < radius) return true
+  }
+  return false
+}
+
+function buildAtoms(atomGroups, lattice, THREE, sizeFactor, opacity = 0.0, partialAtoms = false, highlightElements = null, clipPlanes = null) {
   const group = new THREE.Group()
   const sharedMaterials = {}
   const sharedGeom = new THREE.SphereGeometry(1, 32, 32)
   // 边界裁剪材质（仅 partialAtoms 启用时加入裁剪列表）
   const clipMaterials = []
+  const _center = new THREE.Vector3()
 
   for (const atomGroup of atomGroups) {
     const positions = atomGroup.positions
@@ -1096,6 +1188,8 @@ function buildAtoms(atomGroups, lattice, THREE, sizeFactor, opacity = 0.0, parti
 
     const atomColor = getUserElementColor(atomGroup.element) || atomGroup.color || '#ffffff'
     const scale = (atomGroup.radius || 1.0) * sizeFactor
+    // 裁剪资格用的半径就是屏幕上的真实半径（scale 已是 radius × atomScale × 模型系数）
+    const clipRadius = scale
 
     // 为每个元素创建两种材质：内部材质（无裁剪）和边界材质（可裁剪）
     if (!sharedMaterials[atomGroup.element]) {
@@ -1142,8 +1236,10 @@ function buildAtoms(atomGroups, lattice, THREE, sizeFactor, opacity = 0.0, parti
     const mats = sharedMaterials[atomGroup.element]
 
     for (let i = 0; i < positions.length; i++) {
-      const mesh = new THREE.Mesh(sharedGeom, (partialAtoms && isOnCellBoundary(positions[i])) ? mats.boundary : mats.interior)
       const cart = fractionalToCartesian(positions[i], lattice)
+      _center.set(cart.x, cart.y, cart.z)
+      const clipped = partialAtoms && needsCellClip(_center, clipRadius, clipPlanes)
+      const mesh = new THREE.Mesh(sharedGeom, clipped ? mats.boundary : mats.interior)
       mesh.position.set(cart.x, cart.y, cart.z)
       mesh.scale.set(scale, scale, scale)
       mesh._element = atomGroup.element
@@ -1156,14 +1252,6 @@ function buildAtoms(atomGroups, lattice, THREE, sizeFactor, opacity = 0.0, parti
   group.userData.sharedMaterials = sharedMaterials
   group.userData.clipMaterials = clipMaterials
   return group
-}
-
-/** 判断分数坐标是否在晶胞边界上（含外部扩展原子） */
-function isOnCellBoundary(fracPos, tol = 0.02) {
-  for (const c of fracPos) {
-    if (c <= tol || c >= 1 - tol) return true
-  }
-  return false
 }
 
 // ==================== 原子标签精灵 ====================

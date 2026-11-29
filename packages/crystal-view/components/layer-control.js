@@ -5,6 +5,8 @@
 import { BaseComponent } from '../adapters/component.js'
 // ★ 相对路径而不是 `@i18n/index.js` 别名：本文件应能脱离统一壳单独加载。
 import { t } from '../../../packages/i18n/index.js'
+// ★「实际生效的模型」与建模入口共用同一个裁决（见 lib/model-mode.js）
+import { resolveEffectiveModelType } from '../lib/model-mode.js'
 
 /**
  * 面板里的固定标签（图层开关 / 外观滑块）。
@@ -139,6 +141,13 @@ export class LayerControl extends BaseComponent {
 
     onModelTypeTap(e) {
       const type = e.currentTarget.dataset.type
+      /**
+       * ★★ 2026-12-03：裁剪开着时**球棍不可选**。
+       *   几何上此时一律按 CPK 建模（见 lib/model-mode.js），若还让「球棍」
+       *   可点，点了画面不会变、面板也会立刻弹回 CPK —— 用户只会认为"点了没反应"。
+       *   这里直接吞掉这次点击，与 CSS 的置灰/not-allowed 保持一致。
+       */
+      if (this._props.partialAtoms && type === 'ballStick') return
       if (type !== this._props.modelType) {
         this.triggerEvent('modeltypechange', { value: type })
       }
@@ -269,12 +278,18 @@ ${LAYER_CONTROL_BASE_CSS}
     }
 
     // 模型选择器
+    //   ★★ 2026-12-03：显示的是**这一次实际建模用的模型**（裁剪时恒为 CPK），
+    //      而不是用户上次选的模型 —— 否则会出现「画面是空间填充、面板还高亮球棍」。
+    //      球棍在裁剪期间置灰不可选；关掉裁剪后自动回到用户原来的选择。
+    const effectiveModel = resolveEffectiveModelType(p.partialAtoms, p.modelType)
     const modelHtml = `
     <div class="control-section">
       <span class="section-title">显示模型</span>
       <div class="model-selector">
-        <div class="model-option ${(p.partialAtoms ? 'cpk' : p.modelType) === 'cpk' ? 'active' : ''}" data-type="cpk" data-action="onModelTypeTap">CPK</div>
-        <div class="model-option ${!p.partialAtoms && p.modelType === 'ballStick' ? 'active' : ''} ${p.partialAtoms ? 'disabled' : ''}" data-type="ballStick" data-action="onModelTypeTap">球棍</div>
+        <div class="model-option ${effectiveModel === 'cpk' ? 'active' : ''}" data-type="cpk" data-action="onModelTypeTap">CPK</div>
+        <div class="model-option ${effectiveModel === 'ballStick' ? 'active' : ''}${p.partialAtoms ? ' disabled' : ''}"
+             data-type="ballStick" data-action="onModelTypeTap"
+             ${p.partialAtoms ? 'aria-disabled="true"' : ''}>球棍</div>
       </div>
     </div>`
 
@@ -429,6 +444,10 @@ ${LAYER_CONTROL_BASE_CSS}
         transition: all 0.2s; cursor: pointer;
       }
       .model-option.active { background: rgba(66,133,244,0.18); color: var(--accent, #4285F4); font-weight: 500; }
+      /* 裁剪开着时「球棍」不可选：置灰 + not-allowed（点击也会被 onModelTypeTap 吞掉） */
+      .model-option.disabled { opacity: 0.4; cursor: not-allowed; }
+      /* 裁剪说明：字号比正文小一号，别把面板撑开 */
+      .control-hint { color: var(--text-dim, rgba(255,255,255,0.45)); font-size: 0.938rem; line-height: 1.5; margin-top: 4px; }
       /* Toggle Switch */
       .toggle-switch { position: relative; display: inline-block; width: 40px; height: 22px; flex-shrink: 0; }
       .toggle-switch input { opacity: 0; width: 0; height: 0; }

@@ -7,6 +7,9 @@ import { ViewerCanvas } from '@crystal/components/viewer-canvas.js'
 import { AtomInfoPopup } from '@crystal/components/atom-info-popup.js'
 import elementsData from '@crystal/data/elements.js'
 import { getCrystalData } from '@crystal/lib/crystal-loader.js'
+// ★「实际生效的模型」与建模入口共用同一个裁决（裁剪时恒为 CPK）——
+//   面板/标签显示它，才不会「画面是空间填充、面板还高亮球棍」。
+import { resolveEffectiveModelType } from '@crystal/lib/model-mode.js'
 // ★ 两侧「换晶体」的选择器要列出全部晶体：目录本来就是数据真源，不另抄一份清单
 import crystalIndex from '@crystal/data/crystalIndex.js'
 // ★ 能力判据只此一处（空隙图层 / 氢键 / 分子晶体），查看页也用同一份
@@ -399,15 +402,15 @@ export class ComparePage {
           <div class="cp-dual layout-${s.layoutMode}">
             <div class="cp-pane" id="leftPane">
               <span class="cp-label" data-side="left" title="${t('pages.compare.openCrystal')}">${s.crystalNameB
-                ? `${s.crystalName} · ${modelName(s.leftModelType, true)}`
-                : modelName(s.leftModelType, false)}</span>
+                ? `${s.crystalName} · ${modelName(this._effectiveModel('left'), true)}`
+                : modelName(this._effectiveModel('left'), false)}</span>
               <div class="atom-popup-container" id="leftAtomPopup"></div>
             </div>
             <div class="cp-divider divider-${s.layoutMode}"></div>
             <div class="cp-pane" id="rightPane">
               <span class="cp-label" data-side="right" title="${t('pages.compare.openCrystal')}">${s.crystalNameB
-                ? `${s.crystalNameB} · ${modelName(s.rightModelType, true)}`
-                : modelName(s.rightModelType, false)}</span>
+                ? `${s.crystalNameB} · ${modelName(this._effectiveModel('right'), true)}`
+                : modelName(this._effectiveModel('right'), false)}</span>
               <div class="atom-popup-container" id="rightAtomPopup"></div>
             </div>
           </div>
@@ -482,6 +485,8 @@ export class ComparePage {
       .cs-sel { display:flex; gap:3px; }
       .cs-opt { flex:1; text-align:center; padding:4px 0; font-size:10px; color:var(--text-dim, rgba(255,255,255,0.5)); background:var(--card-2, rgba(255,255,255,0.05)); border-radius:4px; cursor:pointer; border:1px solid var(--line-soft, rgba(255,255,255,0.06)); }
       .cs-opt.active { color:var(--text, #fff); background:rgba(66,133,244,0.22); border-color:rgba(66,133,244,0.4); }
+      /* 裁剪开着时「球棍」置灰不可选（点击也由 _bindSettingsEvents 吞掉） */
+      .cs-opt.disabled { opacity:0.4; cursor:not-allowed; }
       .cs-toggles { display:flex; flex-wrap:wrap; gap:3px; }
       .cs-tog { padding:3px 5px; font-size:9px; color:var(--text-dim, rgba(255,255,255,0.45)); background:var(--card-2, rgba(255,255,255,0.05)); border-radius:3px; cursor:pointer; border:1px solid var(--line-soft, rgba(255,255,255,0.06)); }
       .cs-tog.on { color:var(--text, #fff); background:rgba(66,133,244,0.22); border-color:rgba(66,133,244,0.4); }
@@ -648,6 +653,13 @@ export class ComparePage {
     const genSide = (prefix, sideColor, layoutTitle) => {
       const show = (k) => s[prefix + k]
       /**
+       * 「裁剪」是两侧同步的共享开关，但状态逐侧存（left/rightPartialAtoms）；
+       * 显示模型则要按**实际建模结果**显示：裁剪开着时两侧都是 CPK，
+       * 球棍置灰不可选（与查看页 layer-control 同一套规则、同一个裁决函数）。
+       */
+      const sideClipping = !!(s[prefix + 'PartialAtoms'] ?? s.partialAtoms)
+      const effModel = resolveEffectiveModelType(sideClipping, show('ModelType'))
+      /**
        * 图层开关列表 —— **按该侧晶体的能力**给项（用户："没空隙显示功能的结构，设置中就不要
        * 显示空隙显示了；有氢键的结构，设置中也应可控制氢键的显隐"）。
        *
@@ -695,8 +707,8 @@ export class ComparePage {
         <div class="cs-col-header"><span class="cs-col-dot" style="background:${sideColor}"></span><span class="cs-col-title">${layoutTitle}</span></div>
         <div class="cs-section"><span class="cs-st">显示模型</span>
           <div class="cs-sel">
-            <span class="cs-opt${show('ModelType')==='ballStick'?' active':''}" data-cp-side="${prefix}" data-cp-act="model" data-cp-val="ballStick">球棍</span>
-            <span class="cs-opt${show('ModelType')==='cpk'?' active':''}" data-cp-side="${prefix}" data-cp-act="model" data-cp-val="cpk">CPK</span>
+            <span class="cs-opt${effModel==='ballStick'?' active':''}${sideClipping?' disabled':''}" data-cp-side="${prefix}" data-cp-act="model" data-cp-val="ballStick"${sideClipping?' aria-disabled="true"':''}>球棍</span>
+            <span class="cs-opt${effModel==='cpk'?' active':''}" data-cp-side="${prefix}" data-cp-act="model" data-cp-val="cpk">CPK</span>
           </div>
         </div>
         ${equivHtml}
@@ -797,6 +809,17 @@ export class ComparePage {
     this._bindSettingsEvents()
   }
 
+  /**
+   * 某一侧**实际生效**的显示模型（裁剪开着恒为 'cpk'）。
+   * 标签与模型选择器都读它 —— 否则裁剪时标签还写「球棍」，
+   * 与画面里真实的空间填充模型对不上（用户报过同类「图文不对应」）。
+   */
+  _effectiveModel(side) {
+    const s = this._state
+    const partial = s[side + 'PartialAtoms'] !== undefined ? s[side + 'PartialAtoms'] : s.partialAtoms
+    return resolveEffectiveModelType(!!partial, s[side + 'ModelType'])
+  }
+
   /** 刷新两侧标签（左上角那枚胶囊）与顶栏标题 —— 换晶体后必须跟着变 */
   _refreshLabels() {
     const s = this._state
@@ -810,13 +833,13 @@ export class ComparePage {
     const lR = this._container?.querySelector('#rightPane .cp-label')
     if (lL) {
       lL.textContent = s.crystalNameB
-        ? `${s.crystalName} · ${modelName(s.leftModelType, true)}`
-        : modelName(s.leftModelType, false)
+        ? `${s.crystalName} · ${modelName(this._effectiveModel('left'), true)}`
+        : modelName(this._effectiveModel('left'), false)
     }
     if (lR) {
       lR.textContent = s.crystalNameB
-        ? `${s.crystalNameB} · ${modelName(s.rightModelType, true)}`
-        : modelName(s.rightModelType, false)
+        ? `${s.crystalNameB} · ${modelName(this._effectiveModel('right'), true)}`
+        : modelName(this._effectiveModel('right'), false)
     }
   }
 
@@ -1291,6 +1314,10 @@ export class ComparePage {
       const { cpSide, cpAct, cpLayer, cpVal, cpIdx, cpEl } = el.dataset
       const s = this._state
       if (cpAct === 'model') {
+        // 裁剪开着时两侧都按 CPK 建模（见 lib/model-mode.js）⇒「球棍」不可选，
+        // 点了也不改状态，否则会出现「点了没反应、面板又弹回 CPK」的错觉。
+        const sideClipping = s[cpSide + 'PartialAtoms'] !== undefined ? s[cpSide + 'PartialAtoms'] : s.partialAtoms
+        if (cpVal === 'ballStick' && sideClipping) return
         s[cpSide + 'ModelType'] = cpVal
       } else if (cpAct === 'toggle') {
         s[cpSide + 'Show' + cpLayer] = !s[cpSide + 'Show' + cpLayer]

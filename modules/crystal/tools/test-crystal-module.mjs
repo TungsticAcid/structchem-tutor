@@ -25,6 +25,9 @@ import crystalDescriptor from '../../../packages/agent-core/registry/descriptors
 import elementsData from '../../../packages/crystal-view/data/elements.js'
 import { PERIODIC_POS, PERIODIC_COLS, PERIODIC_ROWS, PERIODIC_GAP_ROW } from '../periodic-layout.js'
 import { elementColorItems } from '../settings-visual.js'
+// ★「裁剪 ⇒ 按 CPK 建模」的唯一裁决（建模 / 面板 / 对比页共用）。
+//   纯函数、零依赖，所以这里能直接 import 真身，不用抄一份期望值。
+import { resolveEffectiveModelType } from '../../../packages/crystal-view/lib/model-mode.js'
 
 let pass = 0
 let fail = 0
@@ -769,6 +772,30 @@ console.log('【⑨ 晶胞裁剪 + 逐侧操作】')
     gradeTools.includes('checkAnswer'), gradeTools.join(','))
   check('grade 节点仍被 deny 掉自由操控（applySceneActions 不在其工具里）',
     !gradeTools.includes('applySceneActions'), gradeTools.join(','))
+}
+
+// ============================================================================
+section('晶胞裁剪 ⇒ 实际模型（CPK）')
+// ============================================================================
+{
+  /**
+   * ★ 2026-12-03（用户："裁剪打开后仍是小球 + 断杆，面板还高亮球棍"）：
+   *   「裁剪时按 CPK 建模」这条规则必须只有**一个**裁决点 —— 建模、面板高亮、
+   *   对比页模型选择器都读它。这里守的就是这条规则本身：
+   *   · 裁剪开着 ⇒ 不管用户选的是球棍还是 CPK，实际建模都是 cpk；
+   *   · 裁剪关掉 ⇒ 原样回到用户的选择（**不能**把用户的选择改成 cpk）。
+   *   球棍的球只有真实半径的 0.3 倍，切开就是小薄片，所以裁剪时**必须**是 CPK。
+   */
+  check('裁剪开 + 用户选球棍 ⇒ 实际 CPK',
+    resolveEffectiveModelType(true, 'ballStick') === 'cpk')
+  check('裁剪开 + 用户选 CPK ⇒ 实际 CPK',
+    resolveEffectiveModelType(true, 'cpk') === 'cpk')
+  check('裁剪关 + 用户选球棍 ⇒ 回到球棍（不污染用户选择）',
+    resolveEffectiveModelType(false, 'ballStick') === 'ballStick')
+  check('裁剪关 + 用户选 CPK ⇒ 仍是 CPK',
+    resolveEffectiveModelType(false, 'cpk') === 'cpk')
+  check('裁剪关 + 模型缺省 ⇒ 球棍',
+    resolveEffectiveModelType(false, undefined) === 'ballStick')
 }
 
 console.log(`\n${'═'.repeat(60)}`)

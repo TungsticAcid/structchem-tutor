@@ -522,7 +522,19 @@ export class ViewerCanvas {
 
   _loadCrystal(crystalId) {
     const s = this._state
-    if (!s || s._rebuilding) return
+    if (!s) return
+    /**
+     * ★★ 2026-12-03：重建进行中又来了重建请求（典型：首屏还在加载时用户点了
+     *   「晶胞裁剪」或切了原点）—— **不能直接丢掉**。
+     *   丢掉的表现正是「状态已经变了、画面还是旧的」：开关是开着的、面板写着
+     *   CPK，画面却仍是上一次的球棍/无裁剪几何；而开关不会自己再触发一次重建，
+     *   于是一直到下次改属性才会自愈，看起来就像「改了没生效」。
+     *   ⇒ 记一个待办，本轮建完立刻按**最新**属性再建一次。
+     */
+    if (s._rebuilding) {
+      this._reloadPending = true
+      return
+    }
     s._rebuilding = true
     this._loading = true
 
@@ -537,6 +549,9 @@ export class ViewerCanvas {
       if (!crystalData) {
         console.error(`[viewer-canvas] 未找到晶体数据: ${crystalId}`)
         this._loading = false
+        // ★ 必须复位：否则 `_rebuilding` 永远为 true，此后所有 setProps 触发的重建
+        //   都会被开头那道守卫丢掉 —— 表现为「开关点了没反应」，且不会自愈。
+        s._rebuilding = false
         return
       }
 
@@ -553,13 +568,18 @@ export class ViewerCanvas {
       const options = {
         /**
          * ★★ 2026-12-03（用户："晶胞裁剪要在 CPK 模型下使用"）：
-         *   裁剪显示的是"落在本晶胞里的那部分球"。球棍模型里球被缩小、又插着杆子，
-         *   切出来是半截球加断杆，反而看不清"八个顶点合成一个"；CPK 的真实半径下，
-         *   顶点球正好被切掉 7/8 —— 这才是裁剪要给学生看的东西。
-         *   ⇒ 裁剪开启时**这一次建模**用 CPK；关掉后回到用户选的模型。
-         *   ★ 不改 this._modelType：那会把用户的选择也改掉。
+         *   这里如实传**用户选的**模型 + partialAtoms，由建模入口
+         *   `buildCrystalScene` 统一裁决这一次真正用哪种模型
+         *   （`lib/model-mode.js` 的 `resolveEffectiveModelType`）。
+         *   ★ 为什么不在这一层写 `partialAtoms ? 'cpk' : this._modelType`：
+         *     上一轮正是这么改的 —— 只改了这一个入口，scene-builder 里
+         *     「半径系数 / 杆键 / 氢键 / 标签偏移」四处仍各看各的 modelType，
+         *     任何一处漏改就是「球变大了、杆还在」的半吊子画面；
+         *     而对比页、工具脚本走的是别的调用路径，更管不到。
+         *     统一到建模入口后，谁来建都是同一套规则，也不会改掉用户的选择
+         *     （`this._modelType` 原样保留，关掉裁剪自然回到球棍）。
          */
-        modelType: this._partialAtoms ? 'cpk' : this._modelType,
+        modelType: this._modelType,
         atomScale: this._atomScale,
         stickRadius: this._stickRadius,
         cellDisplayMode: this._cellDisplayMode,
@@ -568,7 +588,9 @@ export class ViewerCanvas {
         partialAtoms: this._partialAtoms,
         auxiliaryLineAboveAtoms: this._auxiliaryLineAboveAtoms
       }
-      const { crystalRoot, groups, suggestedRadius, clipPlanes, useLocalClipping } = buildCrystalScene(crystalData, THREE, options)
+      const { crystalRoot, groups, suggestedRadius, clipPlanes, useLocalClipping, effectiveModelType } = buildCrystalScene(crystalData, THREE, options)
+      // 面板/标签要显示「实际生效的模型」时读它（裁剪开着 ⇒ 'cpk'）
+      this._effectiveModelType = effectiveModelType || this._modelType
       s.groups = groups
       s.crystalRoot = crystalRoot
       s.atomsGroup = groups.atoms
@@ -623,6 +645,12 @@ export class ViewerCanvas {
       if (mask) mask.style.display = 'none'
     }
     this.invalidate()
+
+    // 重建期间被推迟的那次（见函数开头）：现在按最新属性补建一次
+    if (this._reloadPending) {
+      this._reloadPending = false
+      this._loadCrystal(this._crystalId)
+    }
   }
 
   _clearCrystalGroup() {
@@ -1122,6 +1150,17 @@ export class ViewerCanvas {
     // ★ frustum 用**当前**宽高比重算（面板开合 / 布局切换会改宽高比），与拟合同一式子
     this._applyFrustumFor(home.radius)
     if (s.crystalRoot) s.crystalRoot.quaternion.set(0, 0, 0, 1)
+    /**
+     * ★★ 2026-12-03（用户："裁剪后部分原子变成薄片，尤其切换/复位之后"）：
+     *   裁剪平面是**世界空间**的，必须跟着 `crystalRoot` 的四元数走。
+     *   这里把四元数复位成单位阵、却漏了刷新平面 ⇒ 平面仍停在"复位前那个旋转"
+     *   的位姿上：原子已经转回去，平面没转回去。结果就是**切错位置** ——
+     *   球心落到胞壁外侧的原子被整颗切掉、只留一个切面（薄片），
+     *   而本该切到的原子又整颗露在胞外。
+     *   凡是改 `crystalRoot.quaternion` 的地方都必须紧跟这一句
+     *   （拖拽/手势那三处已有；这里是复位/换视角两条路径）。
+     */
+    updateWorldClipPlanes(s.atomsGroup, s.crystalRoot, THREE)
     this._updateCameraPosition()
     this._notifyViewChange()
   }
@@ -1137,6 +1176,8 @@ export class ViewerCanvas {
     }
     this._resetViewParams(theta, phi, DEFAULT_RADIUS)
     if (s.crystalRoot) s.crystalRoot.quaternion.set(0, 0, 0, 1)
+    // 同上：复位旋转后必须同步世界裁剪平面，否则裁剪与原子错位（薄片）
+    updateWorldClipPlanes(s.atomsGroup, s.crystalRoot, THREE)
     this._updateCameraPosition()
     this._notifyViewChange()
   }
