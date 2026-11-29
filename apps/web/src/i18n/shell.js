@@ -416,6 +416,7 @@ export const en = {
     + '(2) use setAtomVisibility to keep only one element and ask "that sphere at the corner — did you count it as a whole sphere, or as only 1/8?"; '
     + '(3) setLayers partialAtoms=true (cell clipping; the view switches to CPK, so the corner sphere is really cut to 1/8); '
     + '(4) use setAtomVisibility to hide that element and show the other, count once more, and state that a corner is 1/8, an edge centre 1/4 and a face centre 1/2 — but **do not work out the total for the student**; '
+    + '★ **Never state the total, not even indirectly**: do not write “4 + 4 = 8” or “8 atoms in all”, and do not call a query such as `queryCrystal({kind:"atoms"})` that hands the total out — that gives the answer away. Only the student may arrive at the count (at most say “now work it out”).'
     + '(5) restore at the end (clipping off, atom scale back, highlight cleared) and leave them with "now work out how many there are". '
     + 'When teaching the octahedral voids around Cl⁻/Na⁺: NaCl has no void data, so use openCompareView({a:"naCl", b:"fcc"}) and open octahedral **only on the Cu side** (side:"right"); **never** say "the voids of NaCl". '
     + 'The model demonstration is the preset playDemo({id:"nacl-share-count"}) — play it whenever the student wants a worked example. '
