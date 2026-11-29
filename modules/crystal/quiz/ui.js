@@ -24,6 +24,7 @@
 
 import { t, tr } from '../i18n-live.js'
 import { judgmentFor, shortFor } from './data/practice-questions.js'
+import { filterActionsForCurrent } from './preset-view.js'
 
 /** HTML 转义（题干与选项都可能含学生可读的化学式，但绝不能让其破坏结构） */
 function esc(s) {
@@ -59,6 +60,25 @@ export function createQuizUI(deps = {}) {
   const app = deps.app
   const module_ = deps.module
   if (!panel || !app || !module_) throw new Error('createQuizUI 需要 panel / app / module')
+
+  /**
+   * 当前画面快照（`facade.getSnapshot()`）。
+   * ★ `presetView` 是**出题时**构造的数据，构造时还不知道学生点「去看结构」那一刻
+   *   画面停在哪里；所以护栏必须在**下发前**再跑一次（见 gotoStructure）。
+   *   取不到快照时返回 null —— 护栏会原样保留动作（宁可多一步，也不要误剪）。
+   */
+  function currentSnapshot() {
+    try {
+      /**
+       * `deps.module` 是模块包（`{ facade, handlers, … }`），不是门面本身：
+       * 快照在 `module_.facade.getSnapshot()`。也兼容直接传门面的调用方。
+       */
+      const f = (module_ && module_.facade) || module_
+      return f && typeof f.getSnapshot === 'function' ? f.getSnapshot() : null
+    } catch (e) {
+      return null
+    }
+  }
 
   /** 尚未作答的题：questionId → 模型视图（题干、选项、presetView） */
   const pending = new Map()
@@ -264,8 +284,25 @@ export function createQuizUI(deps = {}) {
 
   /** 把一道题的预设观察状态下发到视图（学生点「去看结构」） */
   function gotoStructure(presetView) {
-    const actions = (presetView && presetView.actions) || []
-    if (!actions.length) return
+    const requested = (presetView && presetView.actions) || []
+    if (!requested.length) return
+    /**
+     * ★★ 2026-12-06（用户实测："第 2 步旁白说要转，画面完全没变"）：
+     *   `presetView` 是出题时按知识点生成的**静态**动作序列，它不知道此刻画面的
+     *   图层与视角。查看页默认就是 iso，于是最后一步 `setView({direction:'iso'})`
+     *   永远空转，而旁白写着"慢慢转一下"。
+     *   ⇒ 下发前用**当前快照**跑一遍 `filterActionsForCurrent`：
+     *     · 已经开着的图层 / 已经在的晶体 → 剪掉；
+     *     · 已经在该视角 → 换成 `setRotation`（转到另一个确定不同的角度）；
+     *     · 一步全被剪掉 → 整步不生成，`state().total` 随之减少。
+     *   演示条与动作气泡都使用**剪过**的序列，避免"气泡里 2 步、演示只有 1 步"。
+     */
+    const filtered = filterActionsForCurrent(requested, currentSnapshot())
+    const actions = filtered.actions
+    if (!actions.length) {
+      panel.addChip(t('crystal.t.quiz-preset-view.12'), 'info')
+      return
+    }
     // ★ 这里**不改节点**（原先会 `setNode('explain')`，已删除）。
     //
     //   原先的理由有两句，**两句都不成立**：
@@ -367,7 +404,13 @@ export function createQuizUI(deps = {}) {
       //   ★ 揭示答案的 `presetView` 留在本地（见 peek），只在答后 / 点「去看结构」时用。
       if (r.questionView && Array.isArray(r.questionView.actions) && app.storyboard) {
         try {
-          app.storyboard.applySequence(r.questionView.actions, { auto: false })
+          /**
+           * ★ 同样按当前画面对账：出题时 `questionView` 可能包含"本来就已经开着"
+           *   的图层，或"本来就在 iso"的视角。剪完为空则不要建一条空演示
+           *   （否则学生看到演示条出现、点「下一步」却什么也没发生）。
+           */
+          const acts = filterActionsForCurrent(r.questionView.actions, currentSnapshot()).actions
+          if (acts.length) app.storyboard.applySequence(acts, { auto: false })
         } catch (e) { /* 题境演示失败不应影响出题本身 */ }
       }
       return { kind: 'choice', kp, id: r.id, stem: r.stem, options: r.options }

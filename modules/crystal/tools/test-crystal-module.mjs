@@ -17,6 +17,8 @@ import { createCatalog } from '../../../packages/agent-core/core/catalog.js'
 import { registerCrystalSkills } from '../skills.js'
 import { readFileSync } from 'node:fs'
 import { validate, listActions, LAYER_PROPS, describeAction } from '../actions.js'
+import { buildPresetView, buildQuestionView, stepsAreEffectful } from '../quiz/preset-view.js'
+import { i18n } from '../i18n-live.js'
 import { assertModuleContract } from '../../../packages/module-contract/index.js'
 // ★ 模块名要**对着 descriptor 断言**，而不是在测试里再抄一份字面量：
 //   抄一份的下场是"改名字要改两处"，而漏掉一处的表现是测试红得莫名其妙
@@ -1078,6 +1080,118 @@ console.log('【⑩ 学科专属技能：数原子 / 讲空隙】')
   // 幂等：重复注册不报错、条数不翻倍
   registerCrystalSkills(cat)
   check('重复注册是幂等的', cat.count() === 1, String(cat.count()))
+}
+
+// ============================================================================
+section('预置视图护栏：每一步都必须真的改变可见状态')
+// ============================================================================
+{
+  /**
+   * ★★ 2026-12-06（用户实测："「去看结构」第 2 步旁白说要转一下，画面完全没变"）：
+   *
+   *   缺陷有两层：
+   *     ① `buildQuestionView` 最后一步固定 `setView iso`，而查看页默认就是 iso
+   *        ⇒ 永远空转；旁白却写着"慢慢转一下"（动作与旁白不一致）。
+   *     ② `buildPresetView` 也会下发"已经开着的图层 / 已经在的视角"。
+   *
+   *   本段用**假当前快照**守住两件事：
+   *     · 传入 `current` 时，生成的每一步都至少改变一个可见状态；
+   *     · 旁白不再出现"慢慢转 / slowly"这类与 setView 不对应的话。
+   *   这是回归断言：以后往模板里加动作时，若又写出"与当前相同"的一步，这里会红。
+   */
+  const iso = { theta: Math.PI / 4, phi: Math.atan(Math.sqrt(2)) }
+  /** 与 C2 的目标状态**完全一致**：NaCl、干净基线图层、iso、旋转 0 */
+  const snapReady = {
+    crystal: { id: 'naCl' },
+    layersOn: ['atoms', 'wireframe', 'axes'],
+    intersticesMasterOn: false,
+    opacity: 0, atomScale: 1, stickRadius: 0.08, cellDisplayMode: 'conventional',
+    hiddenElements: [], highlightElements: null,
+    view: iso, rotation: { thetaDeg: 0, phiDeg: 0 }, autoRotate: false,
+  }
+  /** 真实查看页默认：化学键 / 氢键也开着 ⇒ loadCrystal 会真的清掉它们 */
+  const snapDefault = Object.assign({}, snapReady, {
+    layersOn: ['atoms', 'bonds', 'wireframe', 'axes', 'hydrogenBonds'],
+  })
+  /** 已经转过 35°/22°：setRotation 必须再换一个角度，不能发同一个角度 */
+  const snapRotated = Object.assign({}, snapReady, {
+    rotation: { thetaDeg: 35, phiDeg: 22 },
+  })
+
+  const KPS = ['crystal:C1', 'crystal:C2', 'crystal:C3', 'crystal:C4',
+    'crystal:C5', 'crystal:C6', 'crystal:C7', 'crystal:C8']
+
+  let badSteps = []
+  let badSpeech = []
+  for (const current of [snapReady, snapDefault, snapRotated]) {
+    for (const kp of KPS) {
+      const pv = buildPresetView(kp, { crystalId: 'naCl', current })
+      if (!stepsAreEffectful(current, pv.actions)) badSteps.push(kp + '/' + current.layersOn.length)
+      for (const step of pv.actions) {
+        const speech = String(step.speech || '')
+        if (/慢慢转|slowly/i.test(speech)) badSpeech.push(kp + ' → ' + speech)
+        for (const a of (step.actions || [step])) {
+          if (a.action === 'setRotation' && !/[0-9]/.test(speech)) {
+            badSpeech.push(kp + '（setRotation 的旁白没说角度）→ ' + speech)
+          }
+        }
+      }
+    }
+    const qv = buildQuestionView('crystal:C2', { crystalId: 'naCl', current })
+    if (!stepsAreEffectful(current, qv.actions)) badSteps.push('questionView/' + current.layersOn.length)
+    for (const step of qv.actions) {
+      if (/慢慢转|slowly/i.test(String(step.speech || ''))) badSpeech.push('questionView → ' + step.speech)
+    }
+  }
+  check('★ 预置视图（buildPresetView）每一步都至少改变一个可见状态（三种当前快照）',
+    !badSteps.some((x) => !x.startsWith('questionView')), badSteps.slice(0, 4).join(' | '))
+  check('★ 题境视图（buildQuestionView）每一步都至少改变一个可见状态',
+    !badSteps.some((x) => x.startsWith('questionView')), badSteps.filter((x) => x.startsWith('questionView')).join(' | '))
+  check('★ 旁白不再出现"慢慢转 / slowly"，且 setRotation 的旁白给出角度',
+    badSpeech.length === 0, badSpeech.slice(0, 3).join(' | '))
+
+  // 画面已经完全是 C2 的目标状态：准备步骤全部该被剪掉，只剩"真的转一下"
+  const ready = buildPresetView('crystal:C2', { crystalId: 'naCl', current: snapReady })
+  check('★ 已经 iso + 图层就位时，准备步骤被整步剪掉（C2 由 2 步降为 1 步）',
+    ready.actions.length === 1, JSON.stringify(ready.actions.map((s) => s.actions ? s.actions.map((a) => a.action) : s.action)))
+  const only = ready.actions[0] || {}
+  check('★ 剪完仍保留的唯一步是 setRotation（不是空转的 setView）',
+    only.action === 'setRotation' && only.params && only.params.theta !== 0,
+    JSON.stringify(only))
+  check('★ 该角度与当前不同（theta 35° / phi 22°）',
+    only.params && only.params.theta === 35 && only.params.phi === 22, JSON.stringify(only.params))
+
+  // 题境视图：最后一步必须是真的 setRotation（旧实现固定 setView iso，永远空转）
+  const qvReady = buildQuestionView('crystal:C2', { crystalId: 'naCl', current: snapReady })
+  const qvLast = qvReady.actions[qvReady.actions.length - 1] || {}
+  const qvLastAct = qvLast.action || ((qvLast.actions || [])[0] || {}).action
+  check('★ 题境视图最后一步是 setRotation（不是固定的 setView iso）',
+    qvLastAct === 'setRotation', JSON.stringify(qvReady.actions.map((s) => s.action || (s.actions || []).map((a) => a.action))))
+
+  // 已经转到 35°/22° 时，不能原样再发一次同一个角度
+  const rotated = buildPresetView('crystal:C2', { crystalId: 'naCl', current: snapRotated })
+  const rotStep = (rotated.actions.find((s) => s.action === 'setRotation') || {}).params
+  check('★ 当前已经是 35°/22° 时，会再换一个角度（不是同角空转）',
+    !!rotStep && rotStep.theta !== 35, JSON.stringify(rotStep))
+
+  // 真实默认画面（化学键开着）：第 1 步确实有变化（loadCrystal 清掉化学键），不是空步
+  const dft = buildPresetView('crystal:C2', { crystalId: 'naCl', current: snapDefault })
+  check('★ 默认画面（化学键开着）下 C2 的第 1 步保留 loadCrystal（它会真的关掉化学键）',
+    dft.actions.length === 2 && dft.actions[0].actions
+      && dft.actions[0].actions.some((a) => a.action === 'loadCrystal'),
+    JSON.stringify(dft.actions.map((s) => s.actions ? s.actions.map((a) => a.action) : s.action)))
+
+  // 英文界面：同一套动作，旁白必须是英文且同样不提"slowly"
+  const oldLang = i18n.lang
+  try {
+    i18n.setLang('en')
+    const en = buildPresetView('crystal:C2', { crystalId: 'naCl', current: snapReady })
+    const enSpeech = String((en.actions[0] || {}).speech || '')
+    check('★ 英文界面下旁白也随动作换成英文（不残留中文"慢慢转"）',
+      /turn/i.test(enSpeech) && !/慢慢转/.test(enSpeech), enSpeech)
+  } finally {
+    i18n.setLang(oldLang)
+  }
 }
 
 console.log(`\n${'═'.repeat(60)}`)

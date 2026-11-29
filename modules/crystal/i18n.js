@@ -70,6 +70,14 @@ export const zh = Object.assign({
   'crystal.t.ui.9': '你的作答：{p1}',
   'crystal.t.ui.10': '要点：{p1}',
 
+  // ---- 预置观察状态的旁白（preset-view.js；2026-12-06）----
+  // ★ 旧键 .8「慢慢转一下…」配 `setView` 是**说一套做一套**：setView 是直接换方向，
+  //   当前本来就在 iso 时甚至什么都不做。现在视角/角度各用一条，与动作严格对应。
+  'crystal.t.quiz-preset-view.9': '把晶体转到水平 {p1}°、倾斜 {p2}°——换一个方向看：关键的那一处，在哪个方向更清楚？',
+  'crystal.t.quiz-preset-view.10': '把视角换到{p1}方向——先看清整体；关键的那一处，你觉得在哪个方向更清楚？',
+  'crystal.t.quiz-preset-view.11': '调整画面：{p1}。把注意力放在结构本身。',
+  'crystal.t.quiz-preset-view.12': '当前画面已经是这道题要观察的状态，不用再调了。',
+
   // ---- 对比题（quiz/compare.js）：题干、选项、解析、报错 ----
   // ★ 这些串都**带变量**（两块晶体的名字与两个维度的取值每次不同），故走 t() 键表，
   //   不能靠 DOM 扫描替换（那条路只认逐字节相同的整串）。
@@ -154,6 +162,14 @@ export const en = Object.assign({
   'crystal.t.ui.8': 'Question {p1}',
   'crystal.t.ui.9': 'Your answer: {p1}',
   'crystal.t.ui.10': 'Key points: {p1}',
+
+  // ---- Preset-view narration (preset-view.js; 2026-12-06) ----
+  // The old .8 "turn it slowly…" was attached to `setView`, which is a direct switch
+  // (and a no-op when the camera is already iso). Narration now matches the action.
+  'crystal.t.quiz-preset-view.9': 'Turn the crystal to {p1}° horizontal and {p2}° tilt — a different direction: from which side is the key spot clearest?',
+  'crystal.t.quiz-preset-view.10': 'Switch the view to {p1} — take in the whole cell first; from which direction do you think the key spot is clearest?',
+  'crystal.t.quiz-preset-view.11': 'Adjust the picture: {p1}. Keep your attention on the structure itself.',
+  'crystal.t.quiz-preset-view.12': 'The view already shows what this question needs — no further change is needed.',
 
   'crystal.t.skill.countAtoms.title': "Counting atoms in a cell / teaching the voids",
   'crystal.t.skill.countAtoms.desc': "Use these steps when the student asks “how many atoms in one cell / by site sharing / where does Na⁺ sit in NaCl”",
