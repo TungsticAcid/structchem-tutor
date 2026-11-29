@@ -71,6 +71,114 @@ export const DEMO_SCRIPTS = [
   },
 
   // --------------------------------------------------------------------------
+  /**
+   * ★ 2026-11-29（用户：模型讲「按份额折算数原子」时只排了一段工程汇报式的清单，
+   *   画面几乎没动，也没有让学生自己看见「顶点只占 1/8」）：
+   *   这条脚本是**边说边做**的正面范例 —— 每一步都换一次画面（显隐 / 裁剪 / 对比 /
+   *   空隙 / 恢复），旁白只对学生提问，不念参数名、也不替学生把总数算出来。
+   *   ★ 为什么必须并排 Cu：NaCl 不是最密堆积，数据里**没有**空隙图层；
+   *     要讲 Cl⁻ 围出的八面体空隙，只能用 Cu（fcc）的 octahedral 位置作对照，
+   *     并且只能说「Cu 的空隙」，不能说「NaCl 的空隙」。
+   */
+  {
+    id: 'nacl-share-count',
+    title: 'NaCl 晶胞里到底有几个离子',
+    kp: 'crystal:C2',
+    crystalId: 'naCl',
+    desc: '用元素显隐、晶胞裁剪与并排 Cu 空隙，带学生自己看见顶点 1/8、棱 1/4、面心 1/2——不直接报总数',
+    steps: [
+      {
+        // 切晶体 + 建干净基线：后面每一次显隐/裁剪才有可比较的起点。
+        // ★ 把原点切到「顶点为 Na⁺」：这样 Na⁺ 正好落在顶点与面心（1/8、1/2 都看得见），
+        //   Cl⁻ 落在棱心与体心（1/4、1 都看得见）；否则默认画法下要数的离子在棱上，
+        //   裁剪后很难和旁白里的「顶点 / 面心」对上。
+        speech: '先看一个 NaCl 晶胞。数之前先问一句：画面上的球，是不是整颗整颗都归这个晶胞？',
+        actions: [
+          { action: 'loadCrystal', params: { crystalId: 'naCl' } },
+          { action: 'setEquivalentOrigin', params: { index: 1 } },
+          {
+            action: 'setLayers',
+            params: {
+              layers: {
+                atoms: true, bonds: true, wireframe: true,
+                interstices: false, octahedral: false, tetrahedral: false,
+                latticePoints: false, symmetry: false,
+                auxiliaryBody: false, auxiliaryFace: false,
+                atomLabels: false, hydrogenBonds: false, partialAtoms: false,
+              },
+            },
+          },
+        ],
+      },
+      {
+        // 第一次元素显隐：只剩 Na⁺，问题落在「顶点那颗球算多少」上。
+        action: 'setAtomVisibility',
+        params: { element: 'Cl', visible: false },
+        speech: '先只看 Na⁺。顶点上那颗球，你数到的是整颗球，还是只算 1/8？',
+      },
+      {
+        // 裁剪强制 CPK：顶点球真的被切成 1/8，学生能直接看见「份额」。
+        action: 'setLayers',
+        params: { layers: { partialAtoms: true } },
+        speech: '打开晶胞裁剪。顶点那颗球被切掉了一大半——留在晶胞里的这一小块，是整颗的几分之几？面心那颗又剩多少？',
+      },
+      {
+        // 一关一开：把要数的那套离子换成 Cl⁻。当前原点下 Cl⁻ 在棱心与体心，
+        // 所以只问「棱 / 体心」——旁白不能提画面上没有的面心球。
+        speech: '再把 Cl⁻ 放回来、Na⁺ 收起来。棱上的球被切成几段？体心那颗又完整吗？',
+        actions: [
+          { action: 'setAtomVisibility', params: { element: 'Na', visible: false } },
+          { action: 'setAtomVisibility', params: { element: 'Cl', visible: true } },
+        ],
+      },
+      {
+        // 关裁剪 + 换视角：从「切开的薄片」回到整颗球，才能讲共用关系。
+        speech: '把 Na⁺ 也放回来，关掉裁剪——球又变回整颗。可它们并不是都只属于这一个晶胞：顶点被 8 个晶胞共用，棱心被 4 个，面心被 2 个；所以落在本胞里的份额，就是这些数的倒数。',
+        actions: [
+          { action: 'setAtomVisibility', params: { element: 'Na', visible: true } },
+          { action: 'setLayers', params: { layers: { partialAtoms: false } } },
+          { action: 'setView', params: { direction: 'iso' } },
+        ],
+      },
+      {
+        // ★ 跨页：NaCl 没有空隙数据，只能借右侧 Cu 的八面体空隙作对照。
+        action: 'openCompareView',
+        params: { a: 'naCl', b: 'fcc' },
+        speech: 'NaCl 自己没有空隙图层。把 Cu 型并排请出来——右边这块才是能看八面体空隙的。',
+      },
+      {
+        // side:right 只改 Cu 一侧；左侧 NaCl 保持无标记，避免「NaCl 有空隙」的误读。
+        speech: '两边都收起化学键，只在右侧 Cu 打开八面体空隙。左边 NaCl 不出现标记，是因为它没有这份空隙数据，不是那里真的没有位置。',
+        actions: [
+          { action: 'setLayers', params: { layers: { bonds: false } } },
+          { action: 'setLayers', params: { layers: { interstices: true, octahedral: true }, side: 'right' } },
+        ],
+      },
+      {
+        // 左侧隐去 Cl⁻ 只留 Na⁺，右侧缩小原子：把「空隙位置 ↔ Na⁺ 位置」的对应
+        // 关系摆到同一屏。★ 不要只高亮而不隐 Cl⁻——Na⁺ 的球小，会被 Cl⁻ 挡住，
+        // 学生看不到「正好落在空隙上」这件事。
+        speech: '把左侧的 Cl⁻ 也收起来，只留 Na⁺。再看右边那些八面体空隙——Na⁺ 是不是正好坐在同一批位置上？',
+        actions: [
+          { action: 'setAtomVisibility', params: { element: 'Cl', visible: false }, side: 'left' },
+          { action: 'highlightAtoms', params: { elements: ['Na'] } },
+          { action: 'setAppearance', params: { atomScale: 0.6 }, side: 'right' },
+        ],
+      },
+      {
+        // 恢复并留白：只给位置与份额，总数交给学生自己算。
+        speech: '最后留给你自己算：顶点 8 颗、面心 6 颗的是 Na⁺；棱心 12 颗、体心 1 颗的是 Cl⁻。按 1/8、1/4、1/2 折算，一个晶胞里 Na⁺、Cl⁻ 各有几个？',
+        actions: [
+          { action: 'setAtomVisibility', params: { element: 'Cl', visible: true }, side: 'left' },
+          { action: 'setAppearance', params: { atomScale: 1 }, side: 'right' },
+          { action: 'highlightAtoms', params: { elements: [] } },
+          { action: 'setLayers', params: { layers: { interstices: false, octahedral: false } } },
+        ],
+      },
+    ],
+  },
+
+  // --------------------------------------------------------------------------
   {
     id: 'nacl-cu-voids',
     title: '借 Cu 型看 NaCl 的八面体空隙',

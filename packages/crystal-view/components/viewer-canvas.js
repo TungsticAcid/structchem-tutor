@@ -7,7 +7,7 @@ import * as THREE from 'three'
 // ★ 环境反射用。three 自带这个程序化生成的"室内环境"（一块带几盏灯的方盒），
 //   无需外部 HDR 图片、不增网络请求、无授权问题。
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
-import { buildCrystalScene, clearScene, updateWorldClipPlanes } from '../lib/scene-builder.js'
+import { buildCrystalScene, clearScene, updateWorldClipPlanes, applyElementHighlight } from '../lib/scene-builder.js'
 import { TouchHandler } from '../lib/touch-handler.js'
 import { getCrystalData } from '../lib/crystal-loader.js'
 import { getVisualColor } from '../data/settings.js'
@@ -586,7 +586,16 @@ export class ViewerCanvas {
         opacity: this._opacity,
         fractionalShift: this._fractionalShift,
         partialAtoms: this._partialAtoms,
-        auxiliaryLineAboveAtoms: this._auxiliaryLineAboveAtoms
+        auxiliaryLineAboveAtoms: this._auxiliaryLineAboveAtoms,
+        /**
+         * ★★ 2026-12-05（用户："开关晶胞裁剪之后高亮就没了"）：
+         *   opacity / partialAtoms / modelType 都是"重建类"属性，
+         *   `_loadCrystal` 会用新几何重建整棵场景树。重建后材质是**新建的**，
+         *   所以必须把当前高亮一起传进去 —— 否则高亮只存在于"上一次材质"里，
+         *   一改透明度或一开裁剪就被悄悄清掉（而状态字段仍写着高亮，快照与画面分叉）。
+         *   建模入口会在建完原子与 cap 后统一施加（见 applyElementHighlight）。
+         */
+        highlightElements: this._highlightElements
       }
       const { crystalRoot, groups, suggestedRadius, clipPlanes, useLocalClipping, effectiveModelType } = buildCrystalScene(crystalData, THREE, options)
       // 面板/标签要显示「实际生效的模型」时读它（裁剪开着 ⇒ 'cpk'）
@@ -753,40 +762,26 @@ export class ViewerCanvas {
    *
    * ★ 为什么改 `emissive` 而不是改 `color`：元素色是教学信息（学生靠颜色认元素），
    *   改掉它就丢了这个信息。`emissive` 是在原色之上"点亮"，既突出又不改变身份。
-   *   `scene-builder` 的 `buildAtoms` 建材质时已按 `highlightElements` 设过初始值，
+   *   `scene-builder` 的 `buildAtoms` 建材质时已留了原色副本（baseColor），
    *   这里负责**运行期切换**（供诊断动作动态改，无需重建）。
    *
-   * ★ 材质是**按元素共享**的（每个元素一份 interior/boundary），所以改一次就影响
-   *   该元素的全部原子——这正是"按元素高亮"想要的效果，也意味着这个循环很便宜
-   *   （元素种类数，而非原子数）。
+   * ★★ 2026-12-05（用户："讲解数 Cl⁻ 时高亮的原子几乎看不出差别"）：
+   *   只把 emissive 调到 0.45 不够——PBR + 环境反射下只亮一点点。
+   *   现在由 scene-builder 的 applyElementHighlight **统一**做两层：
+   *   命中元素用自身颜色较强自发光 + 其余元素压暗（色相都不变）。
+   *   传入 null/[] 时逐字节恢复原色 ⇒ "一键恢复"与高亮是同一条动作路径。
+   *
+   * ★ 为什么把实现搬到 scene-builder：
+   *   高亮必须同时覆盖原子球（MeshStandard）与晶胞裁剪的切面 cap（MeshBasic）；
+   *   而"重建场景后高亮不能丢"也依赖同一个函数（buildCrystalScene 末尾会调它）。
+   *   两处各写一遍必然分叉（例如 cap 永远不亮）。
    *
    * @param {string[]|null} elements 要高亮的元素符号；传 null/[] 取消全部高亮
    */
   _applyHighlight(elements) {
     const s = this._state
-    const atomsGroup = s.groups && s.groups.atoms
-    if (!atomsGroup) return
-    const on = new Set(elements || [])
-    const touched = new Set()
-    for (const mesh of atomsGroup.children) {
-      const el = mesh._element
-      if (!el || touched.has(el)) continue          // 每个元素只处理一次（材质共享）
-      touched.add(el)
-      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
-      for (const m of mats) {
-        if (!m || !m.color) continue
-        if (on.has(el)) {
-          // 用元素自身颜色作为发光色——比统一白光自然，也保留了元素身份
-          if (!m.emissive) m.emissive = new THREE.Color(0x000000)
-          m.emissive.copy(m.color)
-          m.emissiveIntensity = 0.45
-        } else if (m.emissive) {
-          m.emissive.setHex(0x000000)
-          m.emissiveIntensity = 0
-        }
-        m.needsUpdate = true
-      }
-    }
+    if (!s || !s.groups) return
+    applyElementHighlight(s.groups, elements)
     this.invalidate()
   }
 

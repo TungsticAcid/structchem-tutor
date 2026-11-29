@@ -20,6 +20,36 @@ const SAME_SHELL_RATIO = 1.12
 const BOUNDARY_TOL = 0.02
 
 /**
+ * 原子标签的渲染顺序（越大越后画）。
+ *
+ * ★★ 2026-12-05（用户："标签会被部分材质遮挡，会被部分材质透过"）：
+ *   标签是 Sprite（透明队列），原子球在半透明时也是透明队列——
+ *   同一个队列里按"物体中心到相机的距离"排序，而标签位置被朝相机挪出过球面、
+ *   球心却还在更远处。于是排序结果会左右摇摆：有时球先画、标签后画（标签完整），
+ *   有时标签先画、球后画（球壳的半透明颜色糊在标签上 ⇒ "被材质透过"），
+ *   旋转一帧就换一种，看起来就是"一会儿遮住、一会儿透出来"。
+ *   ⇒ 给标签组一个**固定的、晚于所有原子/键/cap** 的渲染顺序：
+ *     先让所有球壳写完颜色与深度，再让标签统一做深度测试。
+ *     这样标签要么完整可见、要么被深度缓冲整段挡掉，不再出现"半透明糊字"。
+ *   ★ 只在渲染列表排序时生效，没有每帧 JS 开销。
+ */
+const LABEL_RENDER_ORDER = 20
+
+/**
+ * 高亮视觉常量（见 applyElementHighlight）。
+ *
+ * ★ 为什么是"自发光 + 压暗其余"而不是只调 emissive：
+ *   实测 PBR + 环境反射下 emissiveIntensity=0.45 只把球提亮一点点，
+ *   而画面里高亮球的颜色本来就亮（Cl 的绿、Na 的蓝），对比度不够
+ *   ——用户原话"高亮的原子几乎看不出差别"。
+ *   现在两层叠加：高亮球用**自身颜色**做较强的自发光（色相不变，只变亮），
+ *   其余元素按固定比例**压暗**（色相不变，只变暗）。调用 highlightAtoms([])
+ *   会把颜色逐字节恢复（baseColor 是建材质时留的原色副本）。
+ */
+const HIGHLIGHT_EMISSIVE_INTENSITY = 0.55
+const HIGHLIGHT_DIM_FACTOR = 0.35
+
+/**
  * 创建 Web Canvas（替代 wx.createOffscreenCanvas）
  * 优先使用 OffscreenCanvas，不支持时回退到普通 Canvas
  * @param {Object} options - { width, height }
@@ -123,11 +153,16 @@ export function buildCrystalScene(crystalData, THREE, options = {}) {
   const groups = {}
 
   // 构建原子（裁剪资格按「球体是否真的碰到胞壁」逐个判定，见 buildAtoms）
-  groups.atoms = buildAtoms(atoms, crystalData.lattice, THREE, activeScale, opacity, partialAtoms, highlightElements, allClipPlanes)
+  // ★ 高亮不在这里建：材质要**先记下原色**，等标签/cap 都建完，
+  //   由文件末尾的 applyElementHighlight 统一施加（见那里的说明）。
+  groups.atoms = buildAtoms(atoms, crystalData.lattice, THREE, activeScale, opacity, partialAtoms, allClipPlanes)
   contentGroup.add(groups.atoms)
 
   // 原子名称标签（始终构建，通过 visible 控制显示）
-  groups.atomLabels = buildAtomLabels(atoms, crystalData.lattice, THREE, { sizeFactor, atomScale, opacity })
+  // ★ 传 allClipPlanes：裁剪时标签要按"是否被切到"分成贴球面 / 贴切面两类（见 buildAtomLabels）
+  groups.atomLabels = buildAtomLabels(atoms, crystalData.lattice, THREE, {
+    sizeFactor, atomScale, opacity, clipPlanes: allClipPlanes
+  })
   if (groups.atomLabels) {
     contentGroup.add(groups.atomLabels)
     /**
@@ -226,6 +261,11 @@ export function buildCrystalScene(crystalData, THREE, options = {}) {
       }
     }
   }
+
+  // ★ 高亮统一在建完所有分组后施加：这样原子球、裁剪 cap、标签的"原色"口径一致，
+  //   重建场景（切透明度/开关裁剪）时也不会丢掉高亮（调用方把 highlightElements
+  //   一并传进 options）。
+  applyElementHighlight(groups, highlightElements)
 
   const suggestedRadius = computeSuggestedRadius(crystalData)
 
@@ -1115,12 +1155,27 @@ function buildClippingCaps(atomGroups, lattice, THREE, sizeFactor, atomScale, cl
 
     // 共享 cap 材质：每个元素仅创建一个材质实例，裁剪平面由 applyWorldClipPlanes 统一管理
     if (!capMaterials[atomGroup.element]) {
-      capMaterials[atomGroup.element] = new THREE.MeshBasicMaterial({
+      const mat = new THREE.MeshBasicMaterial({
         color: atomColor,
         side: THREE.DoubleSide,
         depthTest: true,
-        depthWrite: false
+        /**
+         * ★★ 2026-12-05（用户："标签会被部分材质遮挡，会被部分材质透过"）：
+         *   切面（cap）是胶水：它把被切开的球"封口"。既然封口面本身是不透明的，
+         *   它就必须**写深度** —— 否则它后面的标签（以及其它更远的切面）会透出来，
+         *   看起来像"标签浮在切口上"。
+         *   ★ 只影响标签与更远的切面；原子球在 cap 之前绘制，不受影响
+         *     （cap 的 renderOrder=1，原子是 0）。
+         */
+        depthWrite: true
       })
+      /**
+       * ★ 高亮要连切面一起变（用户："晶胞裁剪开启时高亮也要看得出来"）。
+       *   cap 是基本材质、没有 emissive，所以高亮时保持原色、未高亮时压暗；
+       *   baseColor 留作恢复原色的副本（见 applyElementHighlight）。
+       */
+      mat.userData.baseColor = new THREE.Color(atomColor)
+      capMaterials[atomGroup.element] = mat
     }
     const capMat = capMaterials[atomGroup.element]
 
@@ -1163,7 +1218,86 @@ function buildClippingCaps(atomGroups, lattice, THREE, sizeFactor, atomScale, cl
 
   // 将 cap 材质引用存入 userData，供 buildCrystalScene 并入 clipMaterials 统一管理
   group.userData.capMaterials = Object.values(capMaterials)
+  // ★ 高亮按元素施加，需要"元素 → 材质"这张表（数组只够遍历、不够按元素选）
+  group.userData.capMaterialsByElement = capMaterials
   return group
+}
+
+// ==================== 元素高亮 ====================
+
+/**
+ * 把高亮状态施加到"原子球材质 + 裁剪切面材质"上（**只改材质，不重建几何**）。
+ *
+ * 视觉口径（两层叠加，见文件顶部的 HIGHLIGHT_* 说明）：
+ *   · 命中高亮的元素：color 恢复为**元素原色**，再用同色 emissive 提亮。
+ *     色相不变 ⇒ 学生仍能靠颜色认出元素（元素色 = 教学信息）。
+ *   · 其余元素：把 color 按固定比例压暗，色相不变；emissive 归零。
+ *   · 传 null/[]：所有材质**逐字节恢复**建场景时记下的 baseColor —— 这就是
+ *     "一键恢复"（同一个 highlightAtoms([]) 动作），不依赖保存历史。
+ *
+ * ★ 这是"重建场景后高亮不丢"的落点：viewer-canvas 每次重建都会把
+ *   highlightElements 一并传进来，buildCrystalScene 末尾调它。
+ * ★ 不碰标签材质：文字要始终可读；也不改 opacity/depthWrite 等渲染状态。
+ *
+ * @param {Object} groups buildCrystalScene 产出的分组表
+ * @param {string[]|null} highlightElements 要高亮的元素符号；空 ⇒ 取消高亮
+ */
+export function applyElementHighlight(groups, highlightElements) {
+  if (!groups) return
+  const shared = groups.atoms && groups.atoms.userData && groups.atoms.userData.sharedMaterials
+  if (!shared) return
+
+  const want = new Set(Array.isArray(highlightElements) ? highlightElements : [])
+  /**
+   * 对比页两侧共享同一个 highlightElements：某侧可能一个目标元素都没有
+   * （高亮 Na 而右侧是 Cu）。这时**不要**把整侧压暗——那不是"高亮"，
+   * 而是无缘无故把另一侧的颜色信息抹掉。整侧保持原样。
+   */
+  const hasTarget = want.size > 0 && Object.keys(shared).some((el) => want.has(el))
+  const dimOthers = want.size > 0 && hasTarget
+  const modeOf = (el) => {
+    if (!want.size) return 'off'
+    if (want.has(el)) return 'on'
+    return dimOthers ? 'dim' : 'off'
+  }
+
+  for (const el of Object.keys(shared)) {
+    const pair = shared[el] || {}
+    applyHighlightMaterial(pair.interior, modeOf(el))
+    applyHighlightMaterial(pair.boundary, modeOf(el))
+  }
+
+  const caps = groups.clipCaps && groups.clipCaps.userData && groups.clipCaps.userData.capMaterialsByElement
+  if (caps) {
+    for (const el of Object.keys(caps)) applyHighlightMaterial(caps[el], modeOf(el))
+  }
+}
+
+/** 单个材质的高亮/压暗/恢复（baseColor 是建材质时留下的原色副本） */
+function applyHighlightMaterial(mat, mode) {
+  if (!mat || !mat.color || !mat.userData || !mat.userData.baseColor) return
+  const base = mat.userData.baseColor
+  if (mode === 'on') {
+    mat.color.copy(base)
+    if (mat.emissive) {
+      mat.emissive.copy(base)
+      mat.emissiveIntensity = HIGHLIGHT_EMISSIVE_INTENSITY
+    }
+  } else if (mode === 'dim') {
+    mat.color.copy(base).multiplyScalar(HIGHLIGHT_DIM_FACTOR)
+    if (mat.emissive) {
+      mat.emissive.setHex(0x000000)
+      mat.emissiveIntensity = 0
+    }
+  } else {
+    mat.color.copy(base)
+    if (mat.emissive) {
+      mat.emissive.setHex(0x000000)
+      mat.emissiveIntensity = 0
+    }
+  }
+  // ★ 不改 defines / 不设 needsUpdate：color/emissive 是 uniform，
+  //   每帧由渲染器自动上传；设 needsUpdate 会触发着色器重编译（移动端明显卡顿）。
 }
 
 // ==================== 原子渲染 ====================
@@ -1198,7 +1332,7 @@ function needsCellClip(center, radius, clipPlanes) {
   return false
 }
 
-function buildAtoms(atomGroups, lattice, THREE, sizeFactor, opacity = 0.0, partialAtoms = false, highlightElements = null, clipPlanes = null) {
+function buildAtoms(atomGroups, lattice, THREE, sizeFactor, opacity = 0.0, partialAtoms = false, clipPlanes = null) {
   const group = new THREE.Group()
   const sharedMaterials = {}
   const sharedGeom = new THREE.SphereGeometry(1, 32, 32)
@@ -1234,24 +1368,29 @@ function buildAtoms(atomGroups, lattice, THREE, sizeFactor, opacity = 0.0, parti
       if (matOpacity < 1.0) {
         matOpts.transparent = true
         matOpts.opacity = matOpacity
+        /**
+         * ★ depthWrite 只在"球壳还足够实"时打开（matOpacity > 0.5）：
+         *   更透明时若仍写深度，后面的原子会被整颗挡掉，"调高透明度看内部"就失效。
+         *   ★ 这个开关同时决定了标签在该透明度下能否透出来 —— 标签统一在
+         *     原子之后做深度测试（见 LABEL_RENDER_ORDER），所以两者口径一致：
+         *     球壳写深度（不透明度 ≤ 0.5）⇒ 被它挡住的标签不显示；
+         *     球壳不写深度（更透）⇒ 标签和后面的球一样能被看见。
+         */
         matOpts.depthWrite = matOpacity > 0.5
       }
 
-      // ★ 高亮：命中的元素改用 `emissive` 发光，而**不是**改 `color`。
-      //   元素色本身是教学信息（学生靠颜色认元素），改掉它就丢了这个信息；
-      //   emissive 是在原色之上"点亮"，既突出又不改变身份。
-      //   scene-builder 里已有先例——晶轴就是用 emissive 做的，沿用同一手法
-      //   可保证与既有配色不打架。
-      //
-      //   用途：grade 节点的诊断动作（"高亮中心球周围的空隙""高亮某元素的配位环境"）
-      //   与演示脚本的场景 A（"高亮 Na⁺ 与周围 6 个 Cl⁻"）。
-      if (highlightElements && highlightElements.indexOf(atomGroup.element) >= 0) {
-        matOpts.emissive = new THREE.Color(atomColor)
-        matOpts.emissiveIntensity = 0.45
-      }
-
+      /**
+       * ★★ 2026-12-05：建材质时只记原色，**不在这里做高亮/压暗**。
+       *   原因：高亮要同时作用于原子球与裁剪 cap（两种材质类型、两种几何），
+       *   而 cap 是在这个函数之后才建的。若在这里就改 color，cap 拿不到同样的
+       *   口径；而且重建场景时（切透明度/裁剪）很容易漏掉一层。
+       *   ⇒ 统一由 buildCrystalScene 末尾的 applyElementHighlight 处理，
+       *     baseColor 留作"一键恢复原色"的副本（元素色是教学信息）。
+       */
       const interiorMat = new THREE.MeshStandardMaterial(matOpts)
       const boundaryMat = new THREE.MeshStandardMaterial(matOpts)
+      interiorMat.userData.baseColor = new THREE.Color(atomColor)
+      boundaryMat.userData.baseColor = new THREE.Color(atomColor)
       sharedMaterials[atomGroup.element] = { interior: interiorMat, boundary: boundaryMat }
       if (partialAtoms) {
         clipMaterials.push(boundaryMat)
@@ -1296,13 +1435,31 @@ function getContrastColor(hexColor) {
 /**
  * 为每个原子创建文字标签精灵（显示元素名称）
  * 每种元素共享一个 canvas 纹理，Sprite 始终面向相机
+ *
+ * ★★ 2026-12-05（用户："标签会被部分材质遮挡，会被部分材质透过"）：
+ *   标签分两类，都是 Sprite，但**位置锚点**不同：
+ *     · 整颗球都在晶胞内的原子 → 锚在"球面朝向相机的那一点"（表面标签）；
+ *     · 被胞壁切到的原子 → 锚在"最朝向相机的那个切面"上（切面标签）。
+ *   为什么必须分两类：裁剪开启时，用户看到的其实是各个球被切开后的**切面**；
+ *   切面标签贴在切面上，才不会出现"标签浮在别人的切口前面/字被切口切一半"。
+ *   具体机制见下方两段 onBeforeRender 的注释。
  */
 function buildAtomLabels(atomGroups, lattice, THREE, options = {}) {
   const group = new THREE.Group()
-  const { sizeFactor = 1.0, atomScale = 1.0, opacity = 0.0 } = options
+  /**
+   * ★★ 2026-12-05（用户："标签会被部分材质遮挡，会被部分材质透过"）：
+   *   Group.renderOrder 会传给组内每个 sprite（three 的 projectObject 用 groupOrder
+   *   排序透明队列）。固定成 LABEL_RENDER_ORDER ⇒ 所有原子球/键/cap 都画完再画标签，
+   *   标签只按**深度缓冲**决定可见性，不再和半透明球壳抢排序。
+   *   ★ 不增加任何每帧 JS 计算：排序本来就要做，只是把标签钉在最后。
+   */
+  group.renderOrder = LABEL_RENDER_ORDER
+  const { sizeFactor = 1.0, atomScale = 1.0, opacity = 0.0, clipPlanes = null } = options
+  const doClipLabels = !!(clipPlanes && clipPlanes.length)
 
-  // 为每种元素创建离屏 canvas 纹理（共享）
+  // 为每种元素创建离屏 canvas 纹理（表面标签与切面标签共用同一张）
   const elementMaterials = {}
+  const capElementMaterials = {}
   for (const atomGroup of atomGroups) {
     const elem = atomGroup.element
     if (elementMaterials[elem]) continue
@@ -1336,58 +1493,257 @@ function buildAtomLabels(atomGroups, lattice, THREE, options = {}) {
          *   ⇒ 打开深度测试，让标签被**别的**原子遮挡。
          *   ★ 但只打开它是**不够**的：标签在原子**中心**，会被它自己那颗球整个吃掉 ✗
          *     ⇒ 每帧把它朝相机挪到"球面外一点点"（见下面 sprites 的 onBeforeRender）。
+         *   ★★ 2026-12-05：还要配合"最后画"的渲染顺序（见 LABEL_RENDER_ORDER）——
+         *     否则半透明球壳会在标签之后才被排序、把颜色糊到字上，看起来就是
+         *     "标签被材质部分透过"。
          */
         depthTest: true,
         depthWrite: false
       })
+      /**
+       * ★★ 2026-12-05（用户："标签会被部分材质遮挡，会被部分材质透过"；
+       *   以及"裁剪后出现半截标签 / 标签悬空在切掉的空间里"）：
+       *
+       *   表面标签的材质由 applyWorldClipPlanes 统一挂上胞壁平面（见 buildCrystalScene），
+       *   而 three 默认的裁剪是**逐片元**的：标签四边形跨过胞壁时，平面外的半边被
+       *   丢掉 ⇒ 字被切掉一半；标签整体位于切掉的空间时，只要有一角还在胞内，
+       *   也会露出残缺的一角 ⇒ "悬空"。
+       *
+       *   ⇒ 这里把顶点阶段写 `vClipPosition` 的语句换成**标签中心**（sprite 的
+       *     modelViewMatrix[3] 就是它的中心在视图空间的位置）。片元阶段仍然跑
+       *     three 原有的 clipping_planes_fragment：于是整枚标签只看**一个点**的
+       *     归属 —— 中心在胞内就完整画、中心在切掉的空间就整枚丢弃。
+       *     · 没有"半截字"；
+       *     · 不在切掉的空间里"悬空"；
+       *     · 没有每帧 JS 重算：判定在 GPU 上做，旋转时平面世界坐标照旧由
+       *       applyWorldClipPlanes 更新（与原子共享同一套，不会不同步）。
+       *
+       *   ★ 为什么用 modelViewMatrix[3] 而不是 mvPosition：sprite 顶点着色器里
+       *     mvPosition.xy 已经加过四边形自身的偏移（那是四个角，不是中心）；
+       *     只有 modelViewMatrix[3] 是"这一枚 sprite 的锚点"。
+       *   ★ 切面标签**不挂**裁剪平面：它们的锚点本来就在胞外一点点（贴在切口上），
+       *     挂平面就会被整枚裁掉。它们由下面的"切面锚点 + 朝相机让位"保证不悬空。
+       */
+      material.onBeforeCompile = (shader) => {
+        shader.vertexShader = shader.vertexShader.replace(
+          '#include <clipping_planes_vertex>',
+          [
+            '#if NUM_CLIPPING_PLANES > 0',
+            '\tvClipPosition = - modelViewMatrix[ 3 ].xyz;',
+            '#endif',
+          ].join('\n')
+        )
+      }
+      // 与 onBeforeCompile 绑定，避免和普通 SpriteMaterial（空隙符号）共用着色器程序
+      material.customProgramCacheKey = () => 'atom-label-anchor-clip'
       elementMaterials[elem] = material
+
+      if (doClipLabels) {
+        capElementMaterials[elem] = new THREE.SpriteMaterial({
+          map: texture,
+          transparent: true,
+          opacity: matOpacity,
+          /**
+           * 切面标签仍要参与深度测试（被别的球壳/别的切面遮挡时整段消失），
+           * 但**不能**挂 clippingPlanes —— 否则贴着切口的字会被逐片元切成半截。
+           */
+          depthTest: true,
+          depthWrite: false
+        })
+      }
     } catch (e) {
       console.warn('[scene-builder] 创建标签纹理失败:', e)
       return group
     }
   }
 
+  // 每帧要用的临时向量（一次分配、整组共用；onBeforeRender 是串行调用的）
+  const _v = new THREE.Vector3()
+  const _dir = new THREE.Vector3()
+  const _camLocal = new THREE.Vector3()
+  const _capCenter = new THREE.Vector3()
+  const _toCam = new THREE.Vector3()
+  const _nWorld = new THREE.Vector3()
+  const _right = new THREE.Vector3()
+  const _up = new THREE.Vector3()
+  const _push = new THREE.Vector3()
+  const _proj = new THREE.Vector3()
+  const _quat = new THREE.Quaternion()
+  const _center = new THREE.Vector3()
+
   for (const atomGroup of atomGroups) {
-    const material = elementMaterials[atomGroup.element]
-    if (!material) continue
+    const surfaceMaterial = elementMaterials[atomGroup.element]
+    const capMaterial = capElementMaterials[atomGroup.element]
+    if (!surfaceMaterial) continue
+    const worldR = (atomGroup.radius || 1.0) * sizeFactor * atomScale
 
     for (const pos of atomGroup.positions) {
-      const sprite = new THREE.Sprite(material)
       const cart = fractionalToCartesian(pos, lattice)
-      sprite.position.set(cart.x, cart.y, cart.z)
+      _center.set(cart.x, cart.y, cart.z)
+
+      /**
+       * 判断这颗球在裁剪下是"整颗可见"还是"被切到"：
+       *   · 被某个胞壁平面完全切掉（球心到该平面的有向距离 < -R）⇒ 整颗不可见，
+       *     连标签也不建（否则就是"标签悬空在切掉的空间里"）。
+       *   · 有平面穿球（|d| < R）⇒ 会生成切面（cap），用切面标签。
+       *   · 其余 ⇒ 整颗在胞内，用表面标签。
+       */
+      let cutPlanes = null
+      if (doClipLabels) {
+        cutPlanes = []
+        let fullyCut = false
+        for (const plane of clipPlanes) {
+          const d = plane.distanceToPoint(_center)
+          if (d < -worldR) { fullyCut = true; break }
+          if (d < worldR) cutPlanes.push(plane)   // 即 |d| < R（另一个方向已由上面排除）
+        }
+        if (fullyCut) continue
+        if (cutPlanes.length === 0) cutPlanes = null
+      }
+
+      const material = cutPlanes ? capMaterial : surfaceMaterial
+      if (!material) continue
+
+      const sprite = new THREE.Sprite(material)
+      sprite.position.copy(_center)
       sprite.scale.set(1.5, 0.75, 1)
       sprite._element = atomGroup.element
-      /**
-       * ★★ 2026-10-12（用户："原子标签应可被原子球遮挡"）：
-       *   标签世界半径口径与原子球一致（见上面 `(atomGroup.radius || 1.0) * sizeFactor * atomScale`）。
-       *   每帧把它从原子中心朝**相机**挪出球面一点点：
-       *     · 挪出去 ⇒ 自己那颗球不会把它吃掉（否则一开深度测试标签就全没了 ✗）；
-       *     · 只挪一点点 ⇒ 别的原子照旧能挡住它 ✓（这才是用户要的效果）。
-       */
-      const worldR = (atomGroup.radius || 1.0) * sizeFactor * atomScale
-      sprite._labelBase = sprite.position.clone()
+      sprite._labelBase = _center.clone()
       sprite._labelOffset = worldR * 1.02 + 0.01
-      const _v = new THREE.Vector3()
-      const _dir = new THREE.Vector3()
-      sprite.onBeforeRender = (renderer, scene, camera) => {
-        const parent = sprite.parent
-        if (!parent || !camera) return
-        camera.getWorldDirection(_dir)                   // 相机朝向（世界坐标系）
-        _v.copy(sprite._labelBase)
-        parent.localToWorld(_v)                          // 原子中心（世界）
-        _v.addScaledVector(_dir, -sprite._labelOffset)   // 朝相机挪出球面
-        parent.worldToLocal(_v)
-        sprite.position.copy(_v)
-        // ★ 立即刷新矩阵：不然这一帧用的还是上一帧的位置（拖拽时会"追着走"一帧）
-        sprite.updateMatrix()
-        sprite.matrixWorld.multiplyMatrices(parent.matrixWorld, sprite.matrix)
+
+      if (cutPlanes) {
+        /**
+         * ★★ 切面标签（裁剪开启、球被胞壁切到）：
+         *   每帧选**最朝向相机**的那个切面，把标签贴到切面中心，并沿"相机方向"
+         *   前移一点点，让整枚标签都落在切面之前 —— 这样：
+         *     · 标签贴在用户真正看到的切面上，不会浮在别人的切口前（不是悬空）；
+         *     · 切面本身写深度（见 buildClippingCaps），标签不会和它 z-fighting，
+         *       也不会被它切掉半截；
+         *     · 沿**视线方向**前移 ⇒ 正交投影下屏幕位置不变，看起来仍钉在切面中心。
+         *   ★ 前移量按"标签四边形沿切面法向的半宽"算：切面越斜，需要的让位越大，
+         *     否则斜看时四边形的半边上会被切面吃掉，又变成"半截标签"。
+         *   ★ 相机在切面内侧（看不到这个切面）时，把 sprite 缩成 0 隐藏。这里用
+         *     scale 而不是 visible：visible=false 的 sprite 不会再触发 onBeforeRender，
+         *     转回来也恢复不了（原子标签是每帧改位置的，不能自锁）。
+         */
+        sprite._capPlanes = cutPlanes
+        sprite._capCenter = _center.clone()
+        sprite._capHalfW = 0.75
+        sprite._capHalfH = 0.375
+        sprite.onBeforeRender = (renderer, scene, camera) => {
+          const parent = sprite.parent
+          if (!parent || !camera) return
+          _camLocal.copy(camera.position)
+          parent.worldToLocal(_camLocal)
+
+          let best = null
+          let bestD = Infinity
+          for (const plane of sprite._capPlanes) {
+            const d = plane.distanceToPoint(_camLocal)
+            if (d < bestD) { bestD = d; best = plane }
+          }
+          // 相机在切面内侧 ⇒ 这个切面朝里，屏幕上看到的是球的曲面，标签缩掉
+          if (!best || bestD >= 0) {
+            sprite.scale.set(0, 0, 0)
+            /**
+             * ★ 隐藏时把位置放回球心：sprite 的视锥剔除用的是 matrixWorld，
+             *   若停在"上一次可见"的切面上，转走再转回来可能一直被剔除、
+             *   再也不触发 onBeforeRender（标签就永久消失了）。放回球心后，
+             *   它的可见性与它所属的原子一致，转回来必定重新计算。
+             */
+            sprite.position.copy(sprite._capCenter)
+            sprite.updateMatrix()
+            sprite.matrixWorld.multiplyMatrices(parent.matrixWorld, sprite.matrix)
+            return
+          }
+          _capCenter.copy(sprite._capCenter).addScaledVector(best.normal, -best.distanceToPoint(sprite._capCenter))
+          /**
+           * ★ 再把锚点从"球心在切口上的投影"往切口**内部**挪一点：
+           *   顶点/棱上的球，这个投影点正好落在晶胞顶点/棱上，标签会有一半探出
+           *   晶胞轮廓（看着像悬空）。沿"其余切口法向在切口内的分量"推 0.5 Å，
+           *   锚点就落到被切剩下的那块圆片（1/4 或 1/2 圆）的里面。
+           *   ★ 只在切口平面内挪，不改变锚点到切面的距离，所以不会破坏上面的让位。
+           */
+          {
+            const dSelf = best.distanceToPoint(sprite._capCenter)
+            const capR = Math.sqrt(Math.max(0, worldR * worldR - dSelf * dSelf))
+            // 球心在切口上的投影点（= 切面圆片的圆心）
+            _proj.copy(sprite._capCenter).addScaledVector(best.normal, -dSelf)
+            _capCenter.copy(_proj)
+            for (const other of sprite._capPlanes) {
+              if (other === best) continue
+              const od = other.distanceToPoint(_capCenter)
+              if (od >= 0.7) continue
+              _push.copy(other.normal).addScaledVector(best.normal, -other.normal.dot(best.normal))
+              if (_push.lengthSq() < 1e-8) continue
+              _push.normalize()
+              const denom = other.normal.dot(_push)
+              if (denom > 1e-6) _capCenter.addScaledVector(_push, (0.7 - od) / denom)
+            }
+            // 别把标签推出可见圆片：按圆片半径的 0.65 截断（0.65 让字仍压在圆片上）
+            _push.copy(_capCenter).sub(_proj)
+            const shift = _push.length()
+            const maxShift = Math.max(0, capR * 0.65)
+            if (shift > maxShift && shift > 1e-6) {
+              _push.multiplyScalar(maxShift / shift)
+              _capCenter.copy(_proj).add(_push)
+            }
+          }
+          _toCam.copy(_camLocal).sub(_capCenter)
+          const len = _toCam.length()
+          if (len < 1e-6) return
+          _toCam.multiplyScalar(1 / len)
+          const cos = -best.normal.dot(_toCam)     // > 0：切面朝向相机
+          if (cos < 0.12) {                        // 几乎侧对：贴上去会糊成一条，不如不显示
+            sprite.scale.set(0, 0, 0)
+            sprite.position.copy(sprite._capCenter)   // 同上：位置回到球心，避免被视锥永久剔除
+            sprite.updateMatrix()
+            sprite.matrixWorld.multiplyMatrices(parent.matrixWorld, sprite.matrix)
+            return
+          }
+          // 四边形沿切面法向的半宽（世界空间里算：法向与相机的 right/up 取点积）
+          parent.getWorldQuaternion(_quat)
+          _nWorld.copy(best.normal).applyQuaternion(_quat)
+          _right.setFromMatrixColumn(camera.matrixWorld, 0)
+          _up.setFromMatrixColumn(camera.matrixWorld, 1)
+          const halfExtent = sprite._capHalfW * Math.abs(_nWorld.dot(_right))
+            + sprite._capHalfH * Math.abs(_nWorld.dot(_up))
+          const push = (halfExtent + 0.06) / cos
+          sprite.scale.set(1.5, 0.75, 1)
+          sprite.position.copy(_capCenter).addScaledVector(_toCam, push)
+          sprite.updateMatrix()
+          sprite.matrixWorld.multiplyMatrices(parent.matrixWorld, sprite.matrix)
+        }
+      } else {
+        /**
+         * ★★ 2026-10-12（用户："原子标签应可被原子球遮挡"）：
+         *   标签世界半径口径与原子球一致（见上面 `(atomGroup.radius || 1.0) * sizeFactor * atomScale`）。
+         *   每帧把它从原子中心朝**相机**挪出球面一点点：
+         *     · 挪出去 ⇒ 自己那颗球不会把它吃掉（否则一开深度测试标签就全没了 ✗）；
+         *     · 只挪一点点 ⇒ 别的原子照旧能挡住它 ✓（这才是用户要的效果）。
+         */
+        sprite.onBeforeRender = (renderer, scene, camera) => {
+          const parent = sprite.parent
+          if (!parent || !camera) return
+          camera.getWorldDirection(_dir)                   // 相机朝向（世界坐标系）
+          _v.copy(sprite._labelBase)
+          parent.localToWorld(_v)                          // 原子中心（世界）
+          _v.addScaledVector(_dir, -sprite._labelOffset)   // 朝相机挪出球面
+          parent.worldToLocal(_v)
+          sprite.position.copy(_v)
+          // ★ 立即刷新矩阵：不然这一帧用的还是上一帧的位置（拖拽时会"追着走"一帧）
+          sprite.updateMatrix()
+          sprite.matrixWorld.multiplyMatrices(parent.matrixWorld, sprite.matrix)
+        }
       }
       group.add(sprite)
     }
   }
 
-  // 供 buildCrystalScene 并入原子组的 clipMaterials（晶胞裁剪时标签也要被同一套平面裁）
+  // 供 buildCrystalScene 并入原子组的 clipMaterials（晶胞裁剪时**表面标签**也要被同一套平面裁）
   group.userData.materials = elementMaterials
+  // 切面标签的材质**不**并入 clipMaterials（理由见上面 capElementMaterials 的注释）
+  group.userData.capMaterials = capElementMaterials
   return group
 }
 

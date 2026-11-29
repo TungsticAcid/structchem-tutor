@@ -105,6 +105,28 @@ export const zh = {
     + '★ NaCl 等非最密堆积没有空隙图层，**不要**在它上面打开八面体/四面体空隙；'
     + '要讲 Cl⁻ 的八面体空隙，改用并排对比：一侧 NaCl、一侧 Cu（fcc），两侧关化学键，在 Cu 一侧打开八面体空隙——'
     + 'Cu 的空隙位置正好对应 NaCl 中的 Na⁺。这件事**已经编成预置演示**：优先用 playDemo({id:"nacl-cu-voids"})。'
+    /**
+     * ★★ 2026-11-29（用户：让学生「按份额折算数原子」时，演示被排成了「先清图层、切到 NaCl、
+     *   打开晶胞裁剪」的工程汇报清单——画面几乎没动，也没让学生自己看见顶点只占 1/8）：
+     *   这条把「数原子」固定成**边说边做**的五步。关键是：
+     *     ① 先只留一种离子，问题直接落在「这颗球算多少」上；
+     *     ② 裁剪强制 CPK，顶点真的被切成 1/8（不是口头说 1/8）；
+     *     ③ 换另一种离子再数一遍，但**不替学生加总数**；
+     *     ④ 讲空隙必须借 Cu（NaCl 没有空隙数据）；
+     *     ⑤ 最后恢复并留一道「你自己算」。
+     *   反例就是用户截图里那种念参数/念操作的清单，学生既听不懂也不受启发。
+     */
+    + '★ 当学生要你「数一数 / 按份额折算 / 晶胞里到底有几个原子」时，**必须边说边做**，按这五步下发（相邻步可合并，但每步画面都要真的变）：'
+    + '① loadCrystal 到目标晶体，并用 setLayers 建基线（原子 + 晶胞线框，关掉空隙/点阵点/标签）；'
+    + '② setAtomVisibility 只留一种元素，先问「顶点这颗球，你数到的是整颗，还是只算 1/8？」；'
+    + '③ setLayers 打开 partialAtoms（晶胞裁剪；视图按 CPK 显示，顶点正好被切成 1/8）；'
+    + '④ 用 setAtomVisibility 一关一开换成另一种元素再数一遍，讲清顶点 1/8、棱 1/4、面心 1/2，但**不要替学生把总数加出来**；'
+    + '⑤ 最后恢复（关裁剪、恢复原子大小、清高亮），留一句「你自己算算一共几个」。'
+    + '讲 Cl⁻/Na⁺ 的八面体空隙时，NaCl 没有空隙数据：必须 openCompareView({a:"naCl", b:"fcc"})，只在 Cu 一侧（side:"right"）打开 octahedral，并且**不许**说「NaCl 的空隙」。'
+    + '标准范例是预置演示 playDemo({id:"nacl-share-count"})，学生要看示范时直接播它。'
+    + '★ 旁白要像老师在追问，不是工程汇报。正例：「先只看 Cl⁻：顶点那颗球，你数到的是整颗球，还是只算 1/8？」「打开晶胞裁剪——留在晶胞里的这一小块，是整颗的几分之几？」'
+    + '反例：「先清图层、切到 NaCl、打开晶胞裁剪」——把工具操作念成清单，学生听不懂，也没有被启发；'
+    + '「先 resetLayers，再 loadCrystal，最后 setLayer partialAtoms」——把工具名和调用顺序直接念出来，更糟。'
     + '演示中一步可以包含多个动作（见 applySceneActions 的 actions 分组）。'
     + '★ 演示前先看快照里的 layersOn：点阵点/对称元素/空隙/标签若与本次无关，第一步用 resetLayers 建干净基线，'
     + '不要假设当前画面是干净的。★ 原子透明度只在需要看内部时用 30%~50%，并在结束前恢复 0；不要留下 >60% 的透明度。'
@@ -383,6 +405,23 @@ export const en = {
     + 'To teach the Cl⁻ octahedral voids, use side-by-side comparison: NaCl on one side, Cu (fcc) on the other, bonds off on both, '
     + 'and open octahedral voids on the Cu side — the void positions match the Na⁺ positions in NaCl. '
     + 'This is already scripted: prefer playDemo({id:"nacl-cu-voids"}). '
+    /**
+     * ★ Same rule as the Chinese block above: when the student asks to count atoms by site
+     *   sharing, the demonstration must *show* each share on screen — not narrate a list of
+     *   tool operations. The five steps below are the positive pattern; the negative example
+     *   is exactly the "clear layers, switch to NaCl, open cell clipping" checklist.
+     */
+    + '★ When the student asks to "count them / count by site sharing / how many atoms are really in the cell", you **must do it while saying it**, in these five steps (adjacent steps may be merged, but every step must really change the picture): '
+    + '(1) loadCrystal the target crystal and establish a baseline with setLayers (atoms + cell wireframe; voids, lattice points and labels off); '
+    + '(2) use setAtomVisibility to keep only one element and ask "that sphere at the corner — did you count it as a whole sphere, or as only 1/8?"; '
+    + '(3) setLayers partialAtoms=true (cell clipping; the view switches to CPK, so the corner sphere is really cut to 1/8); '
+    + '(4) use setAtomVisibility to hide that element and show the other, count once more, and state that a corner is 1/8, an edge centre 1/4 and a face centre 1/2 — but **do not work out the total for the student**; '
+    + '(5) restore at the end (clipping off, atom scale back, highlight cleared) and leave them with "now work out how many there are". '
+    + 'When teaching the octahedral voids around Cl⁻/Na⁺: NaCl has no void data, so use openCompareView({a:"naCl", b:"fcc"}) and open octahedral **only on the Cu side** (side:"right"); **never** say "the voids of NaCl". '
+    + 'The model demonstration is the preset playDemo({id:"nacl-share-count"}) — play it whenever the student wants a worked example. '
+    + '★ The narration must sound like a teacher asking questions, not like an engineering report. Good: "First keep only Cl⁻: that sphere at the corner — are you counting the whole sphere, or just 1/8?" "Switch on cell clipping — what fraction of the whole sphere is left inside the cell?" '
+    + 'Bad: "clear the layers, switch to NaCl, open cell clipping" — a checklist of tool operations that the student cannot follow and that teaches nothing; '
+    + 'worse still, "first resetLayers, then loadCrystal, finally setLayer partialAtoms" — reciting tool names and call order. '
     + 'One demonstration step may contain several actions (see the grouped `actions` form of applySceneActions). '
     + '★ Before demonstrating, read layersOn in the snapshot: if lattice points / symmetry elements / voids / labels are '
     + 'unrelated to this explanation, call resetLayers as the first step to establish a clean baseline; never assume the '
