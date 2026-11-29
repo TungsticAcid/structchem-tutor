@@ -46,6 +46,12 @@ export function createComparePageAdapter(page) {
     'atomScale', 'stickRadius', 'opacity', 'cellDisplayMode', 'atomVisibility',
     // ★ 晶胞裁剪（2026-11-29）：viewer 早就实现了，这里只是允许它进对比页
     'partialAtoms',
+    /**
+     * ★★ 2026-12-05：切换晶胞原点必须能进对比页，且**逐侧生效**（见 opts.side）。
+     *   `fractionalShift` 是 equivalentIndex 的派生值（页面按该侧的 equivalentSettings
+     *   算出来），列在这里是给"还原/诊断"路径留一个显式入口；动作层不会单独下发它。
+     */
+    'equivalentIndex', 'fractionalShift',
   ])
 
   function setProps(patch, opts) {

@@ -703,7 +703,32 @@ export class ViewerCanvas {
       if (s.groups.interstices.tetrahedral) s.groups.interstices.tetrahedral.visible = showLP ? false : this._showTetrahedral
     }
     if (s.groups.symmetry) s.groups.symmetry.visible = showLP ? false : this._showSymmetry
-    if (s.groups.bonds) s.groups.bonds.visible = showLP ? false : this._showBonds
+    if (s.groups.bonds) {
+      s.groups.bonds.visible = showLP ? false : this._showBonds
+      /**
+       * ★★ 2026-12-05（用户："图1 隐藏了 Na，但没有隐藏化学键，比较丑 —— 只剩 Cl⁻ 时，
+       *   连着 Na⁺ 的键还悬着"）：
+       *   以前化学键只认"化学键总开关"，**不认按元素显隐**。隐藏 Na 之后 Na 球没了，
+       *   Na—Cl 的杆还留在原处，看起来就是一根根悬空的棍子。
+       *   scene-builder 建键时已给每个圆柱/虚线打上 `userData.bondElements`（两端元素），
+       *   这里与原子、标签、裁剪 cap 走**同一套**按元素可见性：
+       *     · 任一端元素被隐藏 ⇒ 整根键不显示（双色键拆成的两段各带同一组端点，一起隐藏）；
+       *     · 元素切回显示 ⇒ 同一次遍历把 `visible` 恢复为 true（不依赖"上一次的状态"）；
+       *     · 未登记的端点/元素一律可见，避免切回后残留 false。
+       *   ★ 只在化学键总开关为真时遍历：总开关关掉时整组已不可见，不必逐个改。
+       */
+      if (s.groups.bonds.visible) {
+        s.groups.bonds.traverse(child => {
+          const els = child.userData && child.userData.bondElements
+          if (!els || !els.length) return
+          let vis = true
+          for (const el of els) {
+            if (this._atomVisibility[el] === false) { vis = false; break }
+          }
+          child.visible = vis
+        })
+      }
+    }
     if (s.groups.latticePoints) s.groups.latticePoints.visible = showLP
     if (s.groups.auxiliaryLines) {
       if (s.groups.auxiliaryLines.body) s.groups.auxiliaryLines.body.visible = this._showAuxiliaryBody

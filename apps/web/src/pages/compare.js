@@ -129,15 +129,11 @@ export class ComparePage {
         this._state.leftAtomVisibility = { ...preset.atomVisibility }
         this._state.rightAtomVisibility = { ...preset.atomVisibility }
       }
-      // 继承变换晶胞原点选择（左右独立，默认同步）
-      if (preset.equivalentIndex != null) {
-        this._state.leftEquivalentIndex = preset.equivalentIndex
-        this._state.rightEquivalentIndex = preset.equivalentIndex
-      }
-      if (preset.fractionalShift) {
-        this._state.leftFractionalShift = [...preset.fractionalShift]
-        this._state.rightFractionalShift = [...preset.fractionalShift]
-      }
+      // ★★ 2026-12-05（用户："对比页右侧 Cu 看起来被移动/旋转过"）：
+      //   预设里带着**左侧**（查看页）的 equivalentIndex / fractionalShift，
+      //   以前这里原样抄给左右两侧 ⇒ 右侧 Cu（fcc 没有 equivalentSettings）也被平移半格，
+      //   看起来像"Cu 被变换过"。晶胞原点是**逐晶体**的设置，换到对比页时不要跨侧带过去：
+      //   每侧都用**自己晶体**的默认画法（见 _applyCrystalMeta），除非调用方显式给 side。
     }
 
     this._render()
@@ -247,6 +243,35 @@ export class ComparePage {
         changed = true
         continue
       }
+      /**
+       * ★★ 2026-12-05（用户："图2/图3 的 Cu 是做了什么变换吗？"）：
+       *   晶胞原点是"选第几个等价画法"，**平移量由该侧晶体自己的 equivalentSettings 给出**，
+       *   不能直接照抄另一侧。以前对比页根本不接受 equivalentIndex（适配器直接抛错），
+       *   而预设又把左侧的 fractionalShift 抄给右侧 ⇒ Cu 被平移到半格，看起来像转过/挪过。
+       *   现在逐侧换算：index → 本侧 settings[index].shift。
+       */
+      if (k === 'equivalentIndex') {
+        const settings = s[pre + 'EquivalentSettings'] || s.equivalentSettings || []
+        const idx = Math.max(0, Math.round(Number(v) || 0))
+        /**
+         * 该侧晶体没有这项等价画法（如 fcc/Cu）或下标越界 ⇒ **这一侧什么都不改**。
+         * 与查看页 `_onEquivalentChange` 的越界处理一致；也是"给 NaCl 切原点，
+         * 右侧 Cu 保持默认画法"的直接保证。
+         */
+        if (idx < settings.length) {
+          s[pre + 'EquivalentIndex'] = idx
+          s[pre + 'FractionalShift'] = (settings[idx].shift)
+            ? [...settings[idx].shift]
+            : [0, 0, 0]
+          changed = true
+        }
+        continue
+      }
+      if (k === 'fractionalShift') {
+        s[pre + 'FractionalShift'] = Array.isArray(v) ? v.slice(0, 3) : [0, 0, 0]
+        changed = true
+        continue
+      }
       // showWireframe 等没有状态键的字段直接跳过（画布恒为 true，无需可调）
       const key = pre + k.charAt(0).toUpperCase() + k.slice(1)
       if (!Object.prototype.hasOwnProperty.call(s, key)) continue
@@ -283,6 +308,12 @@ export class ComparePage {
       cellDisplayMode: s[pre + 'CellDisplayMode'],
       partialAtoms: s[pre + 'PartialAtoms'],
       atomVisibility: Object.assign({}, s[pre + 'AtomVisibility'] || {}),
+      /**
+       * ★★ 2026-12-05：逐侧记录"晶胞原点"——快照要能证明/还原"只改了左侧、右侧没变"，
+       *   也必须让「回到演示前」逐侧恢复（见 facade.restoreState 的 compareSides 分支）。
+       */
+      equivalentIndex: s[pre + 'EquivalentIndex'] || 0,
+      fractionalShift: [...(s[pre + 'FractionalShift'] || [0, 0, 0])],
     }
   }
 
@@ -317,6 +348,9 @@ export class ComparePage {
       stickRadius: s.leftStickRadius,
       opacity: s.leftOpacity,
       cellDisplayMode: s.leftCellDisplayMode,
+      // ★ 2026-12-05：左侧（主口径）的晶胞原点状态；逐侧值见下面的 sides
+      equivalentIndex: s.leftEquivalentIndex || 0,
+      fractionalShift: [...(s.leftFractionalShift || [0, 0, 0])],
       atomVisibility: s.leftAtomVisibility,
       showAtoms: s.leftShowAtoms,
       showBonds: s.leftShowBonds,
@@ -870,8 +904,25 @@ export class ComparePage {
       s.leftShowBonds = true; s.rightShowBonds = true
     }
     s.equivalentSettings = data.equivalentSettings || []
-    const defaultShift = s.equivalentSettings.length > 0 ? (s.equivalentSettings[0].shift || [0, 0, 0]) : [0, 0, 0]
-    s.leftFractionalShift = defaultShift; s.rightFractionalShift = defaultShift
+    /**
+     * ★★ 2026-12-05：晶胞原点是**逐侧、逐晶体**的默认画法 —— 每侧取自己晶体
+     *   equivalentSettings[0].shift，index 归 0。曾在这里把左侧的 shift 同时赋给右侧，
+     *   fcc 没有 equivalentSettings 却拿到了 NaCl 的半格平移 ⇒ 右侧 Cu 看起来被"变换"过。
+     */
+    const sideDefaults = (d) => {
+      const settings = (d && d.equivalentSettings) || []
+      return {
+        settings,
+        index: 0,
+        shift: settings.length > 0 ? [...(settings[0].shift || [0, 0, 0])] : [0, 0, 0],
+      }
+    }
+    const leftDef = sideDefaults(data)
+    const rightDef = sideDefaults(dataB || data)
+    s.leftEquivalentIndex = leftDef.index
+    s.leftFractionalShift = leftDef.shift
+    s.rightEquivalentIndex = rightDef.index
+    s.rightFractionalShift = rightDef.shift
     /**
      * ★★ 2026-10-12（用户："右边图文不对应"）：**分元素显隐必须逐侧派生**。
      *   原先两张表都拿**左侧晶体**的原子算 ⇒ 右侧换成别的晶体后，
@@ -887,9 +938,9 @@ export class ComparePage {
     }
     s.leftAtomVisibility = visOf(data)
     s.rightAtomVisibility = visOf(dataB || data)
-    // 变换晶胞原点：同样逐侧（左右可能是两块不同的晶体，选项本来就不同）
-    s.leftEquivalentSettings = data.equivalentSettings || []
-    s.rightEquivalentSettings = (dataB || data).equivalentSettings || []
+    // ★ 逐侧的原点选项表（左右可能是两块不同的晶体，选项本来就不同）
+    s.leftEquivalentSettings = leftDef.settings
+    s.rightEquivalentSettings = rightDef.settings
     s.equivalentSettings = s.leftEquivalentSettings
     // ★ 右侧的**晶体数据**也要单独留着：设置面板里"元素筛选"那一栏要按**各侧自己的**元素列
     s.crystalDataB = dataB || data
@@ -1323,10 +1374,11 @@ export class ComparePage {
         s[cpSide + 'Show' + cpLayer] = !s[cpSide + 'Show' + cpLayer]
       } else if (cpAct === 'equivalent') {
         const idx = parseInt(cpIdx, 10)
-        const settings = s.equivalentSettings
+        // ★ 2026-12-05：用**该侧自己**晶体的 equivalentSettings（以前用的是左侧的）
+        const settings = s[cpSide + 'EquivalentSettings'] || s.equivalentSettings || []
         if (idx >= 0 && idx < settings.length) {
           s[cpSide + 'EquivalentIndex'] = idx
-          s[cpSide + 'FractionalShift'] = settings[idx].shift || [0, 0, 0]
+          s[cpSide + 'FractionalShift'] = [...(settings[idx].shift || [0, 0, 0])]
         }
       } else if (cpAct === 'elementToggle') {
         const vis = { ...(s[cpSide + 'AtomVisibility'] || {}) }

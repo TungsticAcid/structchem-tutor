@@ -844,6 +844,12 @@ function expandMolecularAtoms(atomGroups, crystalData) {
             to: [...b.position],
             fromColor: a.color || bondColor,
             toColor: b.color || bondColor,
+            /**
+             * ★ 键两端的元素：按元素显隐时要用（"隐藏 Na 后 Na—Cl 的杆还悬着"）。
+             *   分子晶体的展开键本来就知道两端原子，直接带上，不必事后按坐标猜。
+             */
+            fromElement: a.element,
+            toElement: b.element,
             dashed: false
           })
         }
@@ -2065,12 +2071,47 @@ function buildLatticePoints(crystalData, lattice, THREE, mode = 'conventional') 
 // ==================== 球棍模型 - 键圆柱体 ====================
 
 /**
+ * 由原子位置表造一个「分数坐标 → 元素」查询器。
+ *
+ * ★ 为什么需要它：显式键（如黄铁矿的 Fe—S）只写了坐标与颜色，**没写元素**；
+ *   而按元素显隐时必须知道一根键的两端各是谁（隐藏 Na 后 Na—Cl 的杆不能还悬着）。
+ *   坐标按**周期性**比较（差值取到最近的整数），因为键端点可能已平移到晶胞外。
+ *
+ * @param {Array} atomGroups - [{element, positions}]
+ * @param {number} tol 各轴最大允许偏差（分数坐标）
+ * @returns {(pos:number[]) => (string|null)}
+ */
+function makeElementResolver(atomGroups, tol = 0.02) {
+  const list = []
+  for (const g of atomGroups || []) {
+    for (const p of g.positions || []) list.push({ element: g.element, position: p })
+  }
+  return (pos) => {
+    if (!pos || pos.length < 3) return null
+    let best = null
+    let bestD = tol
+    for (const a of list) {
+      let d = 0
+      for (let k = 0; k < 3; k++) {
+        let x = pos[k] - a.position[k]
+        x -= Math.round(x)
+        d = Math.max(d, Math.abs(x))
+      }
+      if (d <= bestD) { bestD = d; best = a.element }
+    }
+    return best
+  }
+}
+
+/**
  * 将晶体数据中显式定义的键展开到完整晶胞范围
  * @param {Array} explicitBonds - crystalData.bonds 数组
  * @param {Object} lattice - 晶胞参数
- * @returns {Array} 展开后的键列表 {{from, to, fromColor, toColor, color}}
+ * @param {number[]} [fractionalShift]
+ * @param {Function} [resolveElement] 分数坐标 → 元素（用于给键两端打元素标记）
+ * @returns {Array} 展开后的键列表 {{from, to, fromColor, toColor, fromElement, toElement, dashed}}
  */
-function expandExplicitBonds(explicitBonds, lattice, fractionalShift) {
+function expandExplicitBonds(explicitBonds, lattice, fractionalShift, resolveElement) {
   // 宽搜索范围确保能找到正确的最近周期镜像
   const lo = -0.5, hi = 1.5
   const bondMap = new Map()
@@ -2141,6 +2182,10 @@ function expandExplicitBonds(explicitBonds, lattice, fractionalShift) {
             from: [parseFloat(f[0].toFixed(4)), parseFloat(f[1].toFixed(4)), parseFloat(f[2].toFixed(4))],
             to: [parseFloat(t[0].toFixed(4)), parseFloat(t[1].toFixed(4)), parseFloat(t[2].toFixed(4))],
             fromColor, toColor,
+            // ★ 显式键没写元素，按端点坐标回查（见 makeElementResolver）；查不到就留空，
+            //   此时该键不参与"按元素显隐"，行为与改动前一致。
+            fromElement: (typeof resolveElement === 'function' ? resolveElement(f) : null) || bond.from_element || null,
+            toElement: (typeof resolveElement === 'function' ? resolveElement(t) : null) || bond.to_element || null,
             dashed: bond.dashed || false
           })
         }
@@ -2179,12 +2224,17 @@ function expandExplicitBonds(explicitBonds, lattice, fractionalShift) {
 }
 
 function buildBondCylinders(crystalData, lattice, THREE, stickRadius, opacity = 0.0) {
+  /**
+   * ★ 按元素显隐要用到"这根键连的是谁"。自动检测与分子晶体展开路径已直接把元素
+   *   写在 bond 上；显式键（黄铁矿等）只给了坐标，故这里备一个坐标回查器。
+   */
+  const resolveElement = makeElementResolver(crystalData.atoms)
   // 优先使用预展开的键（分子晶体ID机制），其次使用显式定义的键，最后自动检测
   let bonds
   if (crystalData._expandedBonds) {
     bonds = crystalData._expandedBonds
   } else if (crystalData.bonds && crystalData.bonds.length > 0) {
-    bonds = expandExplicitBonds(crystalData.bonds, lattice, crystalData._fractionalShift)
+    bonds = expandExplicitBonds(crystalData.bonds, lattice, crystalData._fractionalShift, resolveElement)
   } else {
     bonds = autoDetectBonds(crystalData, lattice)
   }
@@ -2193,6 +2243,19 @@ function buildBondCylinders(crystalData, lattice, THREE, stickRadius, opacity = 
   const group = new THREE.Group()
   const matOpacity = 1.0 - opacity
   const materialCache = {}
+
+  /**
+   * 当前正在建的这根键两端的元素。圆柱/虚线是**逐段**建的（双色键会拆成两段），
+   * 每一段都必须带上同一组端点元素——否则只隐藏一半，仍会看到半截悬空的杆。
+   */
+  let currentBondElements = []
+
+  /** 把一根键的几何体加进分组，并打上端点元素标记（viewer-canvas 据此整根隐藏） */
+  function addBondChild(child) {
+    if (currentBondElements.length) child.userData.bondElements = currentBondElements.slice()
+    group.add(child)
+    return child
+  }
 
   function makeMat(color) {
     if (!materialCache[color]) {
@@ -2221,7 +2284,7 @@ function buildBondCylinders(crystalData, lattice, THREE, stickRadius, opacity = 
     cyl.position.copy(segMid)
     cyl.scale.set(1, segLen, 1)
     cyl.quaternion.copy(segOrient)
-    group.add(cyl)
+    addBondChild(cyl)
   }
 
   // 晶胞面裁剪平面
@@ -2268,6 +2331,11 @@ function buildBondCylinders(crystalData, lattice, THREE, stickRadius, opacity = 
   const isMolecularBonds = !!crystalData._expandedBonds
 
   for (const bond of bonds) {
+    /**
+     * ★ 本根键两端的元素（见函数开头的说明）。显式键未解析到时为空数组 ⇒ 该键不参与
+     *   按元素显隐，行为与改动前一致（宁可不动，也不要错误地藏掉一根键）。
+     */
+    currentBondElements = [bond.fromElement, bond.toElement].filter(Boolean)
     // 分子晶体：化学键可超出晶胞线框，不裁剪
     if (isMolecularBonds) {
       const fromCartM = fractionalToCartesian(bond.from, lattice)
@@ -2292,7 +2360,7 @@ function buildBondCylinders(crystalData, lattice, THREE, stickRadius, opacity = 
         const lineMat = new THREE.LineDashedMaterial(lineMatOpts)
         const line = new THREE.Line(lineGeom, lineMat)
         line.computeLineDistances()
-        group.add(line)
+        addBondChild(line)
       } else if (bond.fromColor !== bond.toColor) {
         const mid = new THREE.Vector3().addVectors(fromVecM, toVecM).multiplyScalar(0.5)
         placeCyl(fromVecM, mid, makeMat(bond.fromColor))
@@ -2342,7 +2410,7 @@ function buildBondCylinders(crystalData, lattice, THREE, stickRadius, opacity = 
       const lineMat = new THREE.LineDashedMaterial(lineMatOpts)
       const line = new THREE.Line(lineGeom, lineMat)
       line.computeLineDistances()
-      group.add(line)
+      addBondChild(line)
       continue
     }
 
@@ -2380,7 +2448,7 @@ function buildBondCylinders(crystalData, lattice, THREE, stickRadius, opacity = 
       cyl.position.copy(segMid)
       cyl.scale.set(1, segLen, 1)
       cyl.quaternion.copy(segOrient)
-      group.add(cyl)
+      addBondChild(cyl)
     }
   }
 
@@ -2598,7 +2666,10 @@ function autoDetectBonds(crystalData, lattice) {
             from: pos1,
             to: pos2,
             fromColor: allAtoms[i].color || '#cccccc',
-            toColor: expandedAtoms[j].color || '#cccccc'
+            toColor: expandedAtoms[j].color || '#cccccc',
+            // ★ 键两端的元素：供 viewer-canvas 按元素显隐时整根隐藏（见 _updateVisibility）
+            fromElement: allAtoms[i].element,
+            toElement: expandedAtoms[j].element
           })
         }
       }

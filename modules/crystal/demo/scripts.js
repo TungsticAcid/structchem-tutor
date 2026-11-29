@@ -88,19 +88,22 @@ export const DEMO_SCRIPTS = [
     desc: '用元素显隐、晶胞裁剪与并排 Cu 空隙，带学生自己看见顶点 1/8、棱 1/4、面心 1/2——不直接报总数',
     steps: [
       {
-        // 切晶体 + 建干净基线：后面每一次显隐/裁剪才有可比较的起点。
-        // ★ 把原点切到「顶点为 Na⁺」：这样 Na⁺ 正好落在顶点与面心（1/8、1/2 都看得见），
-        //   Cl⁻ 落在棱心与体心（1/4、1 都看得见）；否则默认画法下要数的离子在棱上，
-        //   裁剪后很难和旁白里的「顶点 / 面心」对上。
+        /**
+         * ★★ 2026-12-05（用户："没必要做原点变换吧，本来 Cl 在顶点，符合大球密堆积，
+         *   小球填空隙"）：
+         *   这里**不再** `setEquivalentOrigin({index:1})`。默认画法本身就是 Cl⁻ 在顶点/面心
+         *   （大球做面心立方最密堆积）、Na⁺ 在棱心/体心（小球填空隙），直接按默认讲即可。
+         *   为了讲"顶点为 Na⁺"而切原点，反而把学生熟悉的画法换掉了。
+         *   基线：只留原子与晶胞框，化学键关掉（否则隐藏 Na 后会剩下悬空的杆）。
+         */
         speech: '先看一个 NaCl 晶胞。数之前先问一句：画面上的球，是不是整颗整颗都归这个晶胞？',
         actions: [
           { action: 'loadCrystal', params: { crystalId: 'naCl' } },
-          { action: 'setEquivalentOrigin', params: { index: 1 } },
           {
             action: 'setLayers',
             params: {
               layers: {
-                atoms: true, bonds: true, wireframe: true,
+                atoms: true, bonds: false, wireframe: true,
                 interstices: false, octahedral: false, tetrahedral: false,
                 latticePoints: false, symmetry: false,
                 auxiliaryBody: false, auxiliaryFace: false,
@@ -111,31 +114,30 @@ export const DEMO_SCRIPTS = [
         ],
       },
       {
-        // 第一次元素显隐：只剩 Na⁺，问题落在「顶点那颗球算多少」上。
+        // 默认画法：Cl⁻ 在顶点与面心。问题直接落在"顶点那颗算多少"上。
         action: 'setAtomVisibility',
-        params: { element: 'Cl', visible: false },
-        speech: '先只看 Na⁺。顶点上那颗球，你数到的是整颗球，还是只算 1/8？',
+        params: { element: 'Na', visible: false },
+        speech: '先把 Na⁺ 收起来，只留 Cl⁻。看：Cl⁻ 是不是正好在顶点和面心？顶点那颗球，被几个晶胞共用？面心那颗呢？',
       },
       {
         // 裁剪强制 CPK：顶点球真的被切成 1/8，学生能直接看见「份额」。
         action: 'setLayers',
         params: { layers: { partialAtoms: true } },
-        speech: '打开晶胞裁剪。顶点那颗球被切掉了一大半——留在晶胞里的这一小块，是整颗的几分之几？面心那颗又剩多少？',
+        speech: '打开晶胞裁剪。顶点那颗球被切掉了一大半——留在晶胞里的这一小块，是整颗的几分之几？面心那颗留下的又是多少？',
       },
       {
-        // 一关一开：把要数的那套离子换成 Cl⁻。当前原点下 Cl⁻ 在棱心与体心，
-        // 所以只问「棱 / 体心」——旁白不能提画面上没有的面心球。
-        speech: '再把 Cl⁻ 放回来、Na⁺ 收起来。棱上的球被切成几段？体心那颗又完整吗？',
+        // 换成 Na⁺：默认画法下它在棱心与体心，正好对应 1/4 与 1。
+        speech: '再把 Na⁺ 放回来、Cl⁻ 收起来。Na⁺ 落在了棱心和体心：棱上那颗切开后剩几分之几？体心那颗是完整的一整颗吗？',
         actions: [
-          { action: 'setAtomVisibility', params: { element: 'Na', visible: false } },
-          { action: 'setAtomVisibility', params: { element: 'Cl', visible: true } },
+          { action: 'setAtomVisibility', params: { element: 'Na', visible: true } },
+          { action: 'setAtomVisibility', params: { element: 'Cl', visible: false } },
         ],
       },
       {
         // 关裁剪 + 换视角：从「切开的薄片」回到整颗球，才能讲共用关系。
-        speech: '把 Na⁺ 也放回来，关掉裁剪——球又变回整颗。可它们并不是都只属于这一个晶胞：顶点被 8 个晶胞共用，棱心被 4 个，面心被 2 个；所以落在本胞里的份额，就是这些数的倒数。',
+        speech: '把 Cl⁻ 也放回来，关掉裁剪——球又变回整颗。可它们并不是都只属于这一个晶胞：顶点被 8 个晶胞共用，棱心被 4 个，面心被 2 个，体心只属于它自己。',
         actions: [
-          { action: 'setAtomVisibility', params: { element: 'Na', visible: true } },
+          { action: 'setAtomVisibility', params: { element: 'Cl', visible: true } },
           { action: 'setLayers', params: { layers: { partialAtoms: false } } },
           { action: 'setView', params: { direction: 'iso' } },
         ],
@@ -144,35 +146,35 @@ export const DEMO_SCRIPTS = [
         // ★ 跨页：NaCl 没有空隙数据，只能借右侧 Cu 的八面体空隙作对照。
         action: 'openCompareView',
         params: { a: 'naCl', b: 'fcc' },
-        speech: 'NaCl 自己没有空隙图层。把 Cu 型并排请出来——右边这块才是能看八面体空隙的。',
+        speech: 'NaCl 自己没有空隙图层。把 Cu 型请到右边，两块并排——右边这块才是能看八面体空隙的。',
       },
       {
-        // side:right 只改 Cu 一侧；左侧 NaCl 保持无标记，避免「NaCl 有空隙」的误读。
-        speech: '两边都收起化学键，只在右侧 Cu 打开八面体空隙。左边 NaCl 不出现标记，是因为它没有这份空隙数据，不是那里真的没有位置。',
+        // 左边 NaCl 收化学键（不出现任何空隙标记），只在右侧 Cu 打开八面体空隙。
+        speech: '两边都只留球和晶胞框，化学键先收起来；再只在右边 Cu 打开八面体空隙。左边不会出现标记——不是那里没有位置，而是 NaCl 没有这份数据。',
         actions: [
-          { action: 'setLayers', params: { layers: { bonds: false } } },
+          { action: 'setLayers', params: { layers: { atoms: true, wireframe: true, bonds: false } } },
           { action: 'setLayers', params: { layers: { interstices: true, octahedral: true }, side: 'right' } },
         ],
       },
       {
-        // 左侧隐去 Cl⁻ 只留 Na⁺，右侧缩小原子：把「空隙位置 ↔ Na⁺ 位置」的对应
-        // 关系摆到同一屏。★ 不要只高亮而不隐 Cl⁻——Na⁺ 的球小，会被 Cl⁻ 挡住，
-        // 学生看不到「正好落在空隙上」这件事。
-        speech: '把左侧的 Cl⁻ 也收起来，只留 Na⁺。再看右边那些八面体空隙——Na⁺ 是不是正好坐在同一批位置上？',
+        // 左侧隐去 Cl⁻ 只留 Na⁺，右侧缩小原子：把「空隙位置 ↔ Na⁺ 位置」摆到同一屏。
+        speech: '把左边的 Cl⁻ 也收起来，只留 Na⁺。再看右边那些八面体空隙——Na⁺ 是不是正好坐在同一批位置上？',
         actions: [
-          { action: 'setAtomVisibility', params: { element: 'Cl', visible: false }, side: 'left' },
+          // ★ side 必须放在 params 里：分镜的 makeStep 只把 params 交给 validate，
+          //   写在动作对象外层会被静默丢掉，变成两侧同改（实测：右侧 Cu 缩小后左侧也变小）。
+          { action: 'setAtomVisibility', params: { element: 'Cl', visible: false, side: 'left' } },
           { action: 'highlightAtoms', params: { elements: ['Na'] } },
-          { action: 'setAppearance', params: { atomScale: 0.6 }, side: 'right' },
+          { action: 'setAppearance', params: { atomScale: 0.6, side: 'right' } },
         ],
       },
       {
-        // 恢复并留白：只给位置与份额，总数交给学生自己算。
-        speech: '最后留给你自己算：顶点 8 颗、面心 6 颗的是 Na⁺；棱心 12 颗、体心 1 颗的是 Cl⁻。按 1/8、1/4、1/2 折算，一个晶胞里 Na⁺、Cl⁻ 各有几个？',
+        // 恢复并留白：只给位置与份额，总数交给学生自己算（旁白**不报总数**）。
+        speech: '最后把画面还原：Cl⁻ 放回来，原子大小、空隙标记和高亮都退回去。剩下的问题留给你：顶点、棱心、面心、体心各被几个晶胞共用？按份额折算，一个晶胞里 Na⁺、Cl⁻ 各几个？',
         actions: [
-          { action: 'setAtomVisibility', params: { element: 'Cl', visible: true }, side: 'left' },
-          { action: 'setAppearance', params: { atomScale: 1 }, side: 'right' },
+          { action: 'setAtomVisibility', params: { element: 'Cl', visible: true, side: 'left' } },
+          { action: 'setAppearance', params: { atomScale: 1, side: 'right' } },
           { action: 'highlightAtoms', params: { elements: [] } },
-          { action: 'setLayers', params: { layers: { interstices: false, octahedral: false } } },
+          { action: 'setLayers', params: { layers: { interstices: false, octahedral: false, bonds: true } } },
         ],
       },
     ],

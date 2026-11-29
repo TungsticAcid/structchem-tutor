@@ -333,7 +333,14 @@ export function createCrystalFacade(opts = {}) {
         return
       // "谁在顶点、谁在体心"——同一结构的等价画法，用来把要讲的那个离子放到体心
       case 'setEquivalentOrigin':
-        view.setProps({ equivalentIndex: p.index })
+        /**
+         * ★★ 2026-12-05（用户："图2/图3 的 Cu 是做了什么变换吗？我记得 Cu 默认是 Cu 在顶点"）：
+         *   以前这里只下发 `{ equivalentIndex }`，**没带 side** ⇒ 对比页适配器把"改哪一侧"
+         *   当成 both，于是给 NaCl 切原点时右侧 Cu 也收到一次平移，看起来像被移动/旋转过。
+         *   side 是动作层的跨动作参数（默认 both，保持单视图兼容），这里原样转交：
+         *   单视图 adapter 忽略它，对比页则据此**只作用于指定的一侧**。
+         */
+        view.setProps({ equivalentIndex: p.index }, { side: p.side })
         return
       case 'setAtomVisibility': {
         const cur = (view.getProps().atomVisibility) || {}
