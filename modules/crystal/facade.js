@@ -207,8 +207,9 @@ export function createCrystalFacade(opts = {}) {
       /**
        * ★★ 2026-11-27（用户：NaCl 演示里打开了八面体空隙，但 NaCl 不支持）：
        *   动作词汇表只知道"有 octahedral 这个图层"，不知道"当前晶体有没有这种数据"。
-       *   空隙只有最密堆积（fcc/hcp）的数据里才有；NaCl 上打开只会是一片空白，
-       *   学生还会误以为"NaCl 有八面体空隙"。这里按**当前/目标晶体的能力**拒绝，
+       *   空隙图层的数据只有最密堆积（fcc/hcp）这类结构才提供；NaCl 上打开只会是一片空白。
+       *   ★ 但空白不等于"化学上没有空隙"：NaCl 的八面体空隙**不是空的**，Na⁺ 正好把它们
+       *     填满了。这里按**当前/目标晶体的能力**拒绝，
        *   并把正确的教学替代方案写进错误里（对比 Cu 的八面体空隙）。
        */
       const voidLayer = requestedVoidLayer(name, v.params)

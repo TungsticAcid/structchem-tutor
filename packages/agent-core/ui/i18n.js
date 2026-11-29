@@ -82,6 +82,21 @@ export const zh = {
   // ---- 动作气泡：一次多动作的摘要 / 回执 / 校验失败 ----
   '等 {n} 个动作': '等 {n} 个动作',
   '组合动作（{n} 个）': '组合动作（{n} 个）',
+  /**
+   * ★★ 2026-12-05（用户截图：气泡里是
+   *   `playDemo (0={"actions":[{"action":"loadCrystal",…`）：
+   *   演示工具（playDemo / replayDemo）的第一行必须是**这句话**，逐行才是各步动作。
+   *   标题来自模块的 `demoById`（见 panel.js 的 demoToolTitle）。
+   */
+  '播放演示：{title}': '播放演示：{title}',
+  '重播演示：{title}': '重播演示：{title}',
+  '播放演示': '播放演示',
+  '重播演示': '重播演示',
+  /**
+   * ★ 参数是**长对象/数组**（或一整段长字符串）时的退化说法：
+   *   气泡只说"这个工具被调用了"，绝不把 JSON 原文贴给学生。
+   */
+  '（参数从略）': '（参数从略）',
   '演示结束 · {n} 步未执行': '演示结束 · {n} 步未执行',
   '{n} 步未执行：{error}': '{n} 步未执行：{error}',
   '{n} 步未执行（当前页面可能没有可驱动的视图）': '{n} 步未执行（当前页面可能没有可驱动的视图）',
@@ -208,6 +223,11 @@ export const en = {
   // ---- 动作气泡 ----
   '等 {n} 个动作': '{n} actions',
   '组合动作（{n} 个）': 'Combined action ({n} actions)',
+  '播放演示：{title}': 'Playing demo: {title}',
+  '重播演示：{title}': 'Replaying demo: {title}',
+  '播放演示': 'Playing the demo',
+  '重播演示': 'Replaying the demo',
+  '（参数从略）': ' (parameters omitted)',
   '演示结束 · {n} 步未执行': 'Demo ended · {n} step(s) did not run',
   '{n} 步未执行：{error}': '{n} step(s) did not run: {error}',
   '{n} 步未执行（当前页面可能没有可驱动的视图）':

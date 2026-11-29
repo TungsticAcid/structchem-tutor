@@ -76,7 +76,7 @@ export const zh = Object.assign({
   'crystal.t.skill.countAtoms.step3': "打开晶胞裁剪（会按空间填充显示）：顶点被切成 1/8、面心被切成 1/2，让学生自己看出份额。",
   'crystal.t.skill.countAtoms.step4': "换成只看 Na⁺（隐藏 Cl⁻）：棱心被切成 1/4、体心是完整 1 个。",
   'crystal.t.skill.countAtoms.step5': "把两种离子都放回来、关掉裁剪：讲清顶点/棱心/面心/体心分别被 8/4/2/1 个晶胞共用，但**不要把总数说出来**。",
-  'crystal.t.skill.countAtoms.step6': "讲「Na⁺ 填在 Cl⁻ 的八面体空隙里」时**主动**并排 Cu（NaCl 没有空隙图层）：openCompareView({a:\"naCl\", b:\"fcc\"})，两边关键，只在右侧开八面体空隙，左侧只留 Na⁺——Na⁺ 与空隙标记应逐点重合。",
+  'crystal.t.skill.countAtoms.step6': "讲「Na⁺ 填在 Cl⁻ 的八面体空隙里」时，先把化学说清楚：**NaCl 的八面体空隙不是空的——Na⁺ 正好把它们填满了**。为了让学生看见这些位置，**主动**并排 Cu：openCompareView({a:\"naCl\", b:\"fcc\"})，两边关化学键，只在右侧开八面体空隙，左侧只留 Na⁺——Cu 的八面体空隙位置就是 Na⁺ 坐的地方，两边应逐点重合。（本模块的空隙图层只对 Cu 这类结构开放。）",
   'crystal.t.skill.countAtoms.step7': "恢复原状，把「各几个」留给学生算；可以再问一句「点阵点有几个」，区分原子数与点阵点数。",
   'crystal.t.skill.countAtoms.exit': "学生能自己说出「顶点 1/8、棱心 1/4、面心 1/2、体心 1」，并算出两种离子各几个",
   'crystal.t.skill.countAtoms.caution1': "不要报总数，也不要说「4+4=8」：计数只能由学生得出",
@@ -103,9 +103,10 @@ export const zh = Object.assign({
   'crystal.t.teach-tools.compareInstruction': '对比题的题目卡已经显示给学生了（题干点明两块晶体与对比维度，4 个选项可点击）。请用**一句话**说明这道题在比什么，然后停下来等学生作答；**不要**在文字里重复题干与选项，**不要**提示答案，也不要自己判分——学生点选后由 checkAnswer 本地判定。',
 
   // ★ 用户报「NaCl 演示打开了八面体空隙」：拒绝时给出正确的替代演示。
-  'crystal.t.facade.4': '当前是 {p1}：它不是最密堆积，没有 {p2} 的可显示数据，打开也不会有内容。'
-    + '想看 Cl⁻ 的八面体空隙，请用「并排对比」：一侧放 NaCl、另一侧放 Cu（fcc），两侧都关掉化学键，'
-    + '在 Cu 一侧打开八面体空隙——这些空隙的位置正好对应 NaCl 中的 Na⁺。',
+  'crystal.t.facade.4': '当前是 {p1}：这里的空隙不是空的——它们已经被离子填满（NaCl 里就是 Na⁺ 把 Cl⁻ 的八面体空隙全填满了）。'
+    + '本模块的空隙图层只对 Cu 这类结构开放，所以在 {p1} 上打开 {p2} 不会画出内容（这是工具限制，不是结构里没有空隙）。'
+    + '要让学生看见这些位置，请用「并排对比」：一侧放 NaCl、另一侧放 Cu（fcc），两侧都关掉化学键，'
+    + '在 Cu 一侧打开八面体空隙——Cu 的空隙位置就是 Na⁺ 坐的地方。',
   'crystal.t.facade.7': '★ 另外注意：octahedral / tetrahedral 是「空隙位置」标记，不是「配位多面体」。'
     + '要讲某个离子的配位环境，请用 highlightAtoms 高亮中心离子与其近邻，或用 setAtomVisibility 隐去同号离子；'
     + '不要把空隙图层当作配位多面体。',
@@ -153,7 +154,7 @@ export const en = Object.assign({
   'crystal.t.skill.countAtoms.step3': "Switch on cell clipping (it draws space-filling): the corner becomes 1/8 and the face centre 1/2, so the student can see the share.",
   'crystal.t.skill.countAtoms.step4': "Keep only Na⁺ (hide Cl⁻): an edge centre is cut to 1/4 and the body centre is one whole atom.",
   'crystal.t.skill.countAtoms.step5': "Show both ions again and switch clipping off: state that corners/edges/faces/body are shared by 8/4/2/1 cells — but **never state the total**.",
-  'crystal.t.skill.countAtoms.step6': "When teaching “Na⁺ fills the octahedral voids of Cl⁻”, **proactively** put Cu side by side (NaCl has no void layer of its own): openCompareView({a:\"naCl\", b:\"fcc\"}), bonds off on both sides, octahedral only on the right, only Na⁺ on the left — Na⁺ and the void markers should coincide.",
+  'crystal.t.skill.countAtoms.step6': "When teaching “Na⁺ fills the octahedral voids of Cl⁻”, state the chemistry first: **the octahedral voids of NaCl are not empty — the Na⁺ fill every one of them**. To let the student see those positions, **proactively** put Cu side by side: openCompareView({a:\"naCl\", b:\"fcc\"}), bonds off on both sides, octahedral only on the right, only Na⁺ on the left — the octahedral voids of Cu are exactly where the Na⁺ sit, so the two should coincide point by point. (The voids layer of this module is only available for structures such as Cu.)",
   'crystal.t.skill.countAtoms.step7': "Restore the picture and leave the counts to the student; optionally ask “how many lattice points?” to separate atom count from lattice-point count.",
   'crystal.t.skill.countAtoms.exit': "The student can say “corner 1/8, edge 1/4, face 1/2, body 1” and work out both ion counts",
   'crystal.t.skill.countAtoms.caution1': "Never state the total, and never write “4 + 4 = 8”: only the student may arrive at the count",
@@ -177,10 +178,13 @@ export const en = Object.assign({
   'crystal.t.compareQuiz.selfcheck': 'Comparison question failed self-check: {p1}',
   'crystal.t.teach-tools.compareInstruction': 'The comparison question card is already shown to the student (the stem names both crystals and the dimension; the 4 options are clickable). Say in **one sentence** what this question compares, then stop and wait for the student; do **not** repeat the stem or options, do **not** hint at the answer, and do not mark it yourself — checkAnswer marks it locally after the student clicks.',
 
-  'crystal.t.facade.4': 'Current crystal: {p1}. It is not a closest-packed structure and has no data for {p2}; '
-    + 'opening that layer would show nothing. To show the Cl⁻ octahedral voids, use "Compare side by side": '
-    + 'NaCl on one side, Cu (fcc) on the other, turn bonds off on both sides, and open octahedral voids on the Cu side — '
-    + 'those void positions correspond exactly to the Na⁺ positions in NaCl.',
+  'crystal.t.facade.4': 'Current crystal: {p1}. The voids in these structures are not empty — ions already fill them '
+    + '(in NaCl, the Na⁺ fill every octahedral void of Cl⁻). '
+    + 'The voids layer of this module is only available for structures such as Cu, so switching on {p2} for {p1} '
+    + 'will not draw anything (a tool limitation, not evidence that the structure has no voids). '
+    + 'To show those positions to the student, use "Compare side by side": NaCl on one side, Cu (fcc) on the other, '
+    + 'turn bonds off on both sides, and open octahedral voids on the Cu side — the void sites of Cu are exactly where '
+    + 'the Na⁺ sit.',
   'crystal.t.facade.7': '★ Also note: octahedral / tetrahedral mark **void positions**, not a coordination polyhedron. '
     + 'To show an ion\u2019s coordination environment, highlight the central ion and its neighbours with highlightAtoms, '
     + 'or hide the same-charge ions with setAtomVisibility — do not use the void layers as a coordination polyhedron.',
@@ -227,12 +231,15 @@ export const text = Object.assign({
   '当前晶体': 'the current crystal',
   '先调出 NaCl，并关掉与离子配位无关的图层，只留原子、化学键与晶胞框。':
     'Bring up NaCl first, and turn off the layers unrelated to ionic coordination — keep only atoms, bonds, and the cell frame.',
-  'id 请原样使用，不要改写或推断。interstices=true 才有空隙图层；NaCl 等非最密堆积没有空隙数据，要讲 Cl⁻ 八面体空隙请用 Cu（fcc）做并排对比。':
-    'Use ids exactly as returned; do not rewrite or infer them. Only interstices=true crystals have void layers; '
-    + 'NaCl and other non-closest-packed structures have no void data — to teach the Cl⁻ octahedral voids, compare with Cu (fcc) side by side.',
-  '以上为数据字段原文，未做推导。interstices=false 表示没有空隙图层；NaCl 等非最密堆积要讲 Cl⁻ 八面体空隙，请用 Cu（fcc）并排对比。':
-    'The fields above are verbatim data, not derived. interstices=false means there is no void layer; '
-    + 'for the Cl⁻ octahedral voids in NaCl and other non-closest-packed structures, compare with Cu (fcc) side by side.',
+  'id 请原样使用，不要改写或推断。interstices=true 才有空隙图层（只有最密堆积这类结构提供这份数据）。讲 Cl⁻ 的八面体空隙时，先讲化学：这些位置不是空的，Na⁺ 正好把它们填满；要用画面作证，就把 Cu（fcc）并排对照——Cu 的八面体空隙位置就是 Na⁺ 坐的地方。':
+    'Use ids exactly as returned; do not rewrite or infer them. Only interstices=true crystals have a voids layer '
+    + '(only closest-packed structures provide that data). When teaching the Cl⁻ octahedral voids, state the chemistry first: '
+    + 'those positions are not empty — the Na⁺ fill every one of them. To back it with the picture, put Cu (fcc) side by side: '
+    + 'the octahedral-void sites of Cu are exactly where the Na⁺ sit.',
+  '以上为数据字段原文，未做推导。interstices=false 表示这块结构没有空隙图层的数据（工具限制，不代表结构里没有空隙）。讲 Cl⁻ 的八面体空隙时，把 Cu（fcc）并排对照来看这些位置：Cu 的八面体空隙位置就是 Na⁺ 坐的地方。':
+    'The fields above are verbatim data, not derived. interstices=false means this structure has no voids-layer data '
+    + '(a tool limitation, not evidence that the structure has no voids). When teaching the Cl⁻ octahedral voids, '
+    + 'compare with Cu (fcc) side by side: the octahedral-void sites of Cu are exactly where the Na⁺ sit.',
   '一次开关多个图层（只改列出的键，未列出的保持原状；演示开始应先 resetLayers 建基线）':
     'Toggle several layers at once (only the listed keys change; call resetLayers first to establish a clean demo baseline).',
   '重置图层': 'Reset layers',
@@ -262,12 +269,12 @@ export const text = Object.assign({
     'Tetrahedral void (a void-position marker, not a coordination polyhedron)',
   // ---- 预置演示「借 Cu 型看 NaCl 的八面体空隙」 ----
   '借 Cu 型看 NaCl 的八面体空隙': 'Reading NaCl\u2019s octahedral voids through Cu (fcc)',
-  'NaCl 本身没有空隙图层：用 Cu（fcc）的八面体空隙位置对应 Na⁺，是讲岩盐型结构的标准做法':
-    'NaCl itself has no void layer; using the octahedral-void positions of Cu (fcc) to mark the Na⁺ sites is the standard way to teach the rock-salt structure.',
+  'NaCl 的八面体空隙不是空的——Na⁺ 正好把它们填满；把 Cu（fcc）并排放在右边，它的八面体空隙位置就是 Na⁺ 坐的地方，这是讲岩盐型结构的标准做法':
+    'The octahedral voids of NaCl are not empty — the Na⁺ fill every one of them; put Cu (fcc) side by side on the right, because the octahedral-void positions of Cu are exactly where the Na⁺ sit. This is the standard way to teach the rock-salt structure.',
   '左边先只留 Cl⁻——把 Na⁺ 收起来。再看右边 Cu：两边的球，是不是排得一模一样？':
     'First keep only Cl⁻ on the left — put the Na⁺ away. Now look at Cu on the right: do the spheres on the two sides line up exactly the same way?',
-  '右边 Cu 打开八面体空隙。左侧不会冒出任何标记——不是那里没有位置，而是 NaCl 没有这份数据。':
-    'Turn on the octahedral voids for Cu on the right. No mark will appear on the left — not because there is no such site, but because NaCl has no such data.',
+  '右边 Cu 打开八面体空隙。左侧不会冒出任何标记——不是那里没有位置，而是那些位置已经都被 Na⁺ 占满了。（本模块的空隙标记只对 Cu 这类结构开放。）':
+    'Turn on the octahedral voids for Cu on the right. No mark will appear on the left — not because there is no such site, but because those sites are already all occupied by Na⁺. (The void markers of this module are only available for structures such as Cu.)',
   '右边这些八面体空隙，一个晶胞里是 4 个。记住它们的位置，下一步要对照。':
     'There are four of these octahedral voids per unit cell on the right. Remember their positions; we will compare them in the next step.',
   '把 Na⁺ 放回左边，右边空隙标记别关。看：Na⁺ 是不是正好坐在同一批位置上？':

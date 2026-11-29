@@ -1258,6 +1258,22 @@ panel = createPanel({
     return (m && tsrc(m.title)) || (m && m.title) || (id || '')
   },
   /**
+   * ★★ 2026-12-05（用户："演示的动作气泡把原始 JSON 显示出来了"）：
+   *   气泡第一行要说「播放演示：NaCl 晶胞里到底有几个离子」——
+   *   而**标题是模块自己的内容**（`demos.byId` / listDemos 的那份），面板与中枢都不该硬编码。
+   *   回执里通常已带 `title`；宿主这一钩子是**回执没带时**的兜底（例如重播旧记录）。
+   */
+  demoTitleById: (id) => {
+    for (const m of [crystal, orbit, symmetry]) {
+      try {
+        const demos = m && m.facade && m.facade.demos
+        const one = demos && typeof demos.byId === 'function' ? demos.byId(id) : null
+        if (one && one.title) return String(one.title)
+      } catch (e) { /* 该模块没有演示表就跳过 */ }
+    }
+    return ''
+  },
+  /**
    * ★ 面板在**回放收藏/历史演示之前**用它把该演示所属的板块叫回来
    *   （收藏与历史都是跨板块的清单，见 panel.js 里那两处的说明）。
    */

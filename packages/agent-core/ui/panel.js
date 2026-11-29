@@ -129,6 +129,14 @@ export function createPanel(cfg = {}) {
    */
   const DEMO_TOOLS = cfg.demoToolNames || ['playDemo', 'replayDemo']
   /**
+   * 这个工具是不是"一次调用播一整条演示"（playDemo / replayDemo）。
+   * ★ 它们的**参数是脚本 id（`{id}` / `{demoId}`），步骤在回执里** —— 与
+   *   `applySceneActions({actions:[…]})` 的形状完全不同。动作气泡必须分开处理，
+   *   否则会把整个动作数组当成工具参数，气泡第一行变成
+   *   `playDemo（0={"actions":[{"action":…`（用户截图报的就是这一坨 JSON）。
+   */
+  const isDemoTool = (name) => DEMO_TOOLS.indexOf(name) >= 0
+  /**
    * 分镜引擎的**顶层**别名。
    *
    * ★ 这里必须有一份：`setBarMode` 与 `applyProgress` 在 `build()` **之外**，
@@ -768,6 +776,51 @@ let lastDemoId = null
    *   只有校验通过的部分，两者会错位；第 i 行究竟属于演示的第几步，由工具回执里的
    *   `perAction[i]` 给出（见 enrichActionBubble）。
    */
+  /**
+   * 演示工具的**步骤**（气泡逐行 + 逐行「引用」要的那份）。
+   * ★ 真源是回执（app.js 的 playDemo / replayDemo 会把当时播的步骤带回来）；
+   *   参数里也可能有（重画历史时面板把 `res.actions` 直接传进来），两处都认。
+   */
+  function demoToolSteps(argsOrActions, result) {
+    if (Array.isArray(argsOrActions)) return argsOrActions
+    if (argsOrActions && Array.isArray(argsOrActions.actions)) return argsOrActions.actions
+    if (result && Array.isArray(result.actions)) return result.actions
+    if (result && Array.isArray(result.steps)) return result.steps
+    return []
+  }
+
+  /**
+   * 演示工具的**标题**（"播放演示：NaCl 晶胞里到底有几个离子"）。
+   *
+   * ★ 标题是模块自己的内容：回执里有 `title`（playDemo 从 `demos.byId` 取），
+   *   回执没带时按脚本 id 问宿主的 `demoTitleById`（宿主转给模块的 demoById）。
+   *   两处都没有 ⇒ 不编标题，摘要行只写"播放演示"。
+   */
+  function demoToolTitle(argsOrActions, result) {
+    const fromResult = result && (result.title || result.demoTitle)
+    if (fromResult) return String(fromResult)
+    let id = (result && result.demoScriptId) ? String(result.demoScriptId) : ''
+    if (!id && argsOrActions && !Array.isArray(argsOrActions) && typeof argsOrActions === 'object') {
+      id = String(argsOrActions.id || argsOrActions.demoId || '')
+    }
+    if (id && typeof cfg.demoTitleById === 'function') {
+      try {
+        const hit = cfg.demoTitleById(id)
+        if (hit) return String(hit)
+      } catch (e) { /* 宿主查不到就落到无名版 */ }
+    }
+    return ''
+  }
+
+  /** 演示工具气泡的第一行：播放演示：<标题> / 重播演示：<标题> */
+  function demoToolLine(name, argsOrActions, result) {
+    const title = demoToolTitle(argsOrActions, result)
+    if (name === 'replayDemo') {
+      return title ? T('重播演示：{title}', { title }) : T('重播演示')
+    }
+    return title ? T('播放演示：{title}', { title }) : T('播放演示')
+  }
+
   function addActionBubble(name, argsOrActions, result) {
     const ok = !(result && result.error)
     const d = E('details', { class: 'agent-action ' + (ok ? '' : 'bad') })
@@ -779,9 +832,20 @@ let lastDemoId = null
      *   学生既看不出这一步改了什么，也会以为演示"只有一个动作"。
      *   ⇒ 单动作的组合步在**显示层**拍平：这一行的标签就是那条动作本身。
      */
-    const rawActs = (name === SEQ_TOOL && Array.isArray(argsOrActions))
-      ? argsOrActions
-      : [{ action: name, params: argsOrActions }]
+    /**
+     * ★★ 2026-12-05（用户截图：气泡里是一大坨
+     *   `playDemo (0={"actions":[{"action":"loadCrystal","params":…`）：
+     *   演示工具的"动作列表"在回执里，参数里只有脚本 id。原先它走的是下面那条
+     *   "把参数当动作"的通用路径 ⇒ `playDemo` 的 params 成了**整条演示的动作数组**，
+     *   `describeAction` 的兜底再把数组按下标 stringify（`0={…}`）。
+     *   ⇒ 演示工具单独一条路：**摘要行说人话（播放演示：<标题>），逐行仍是各步动作**。
+     */
+    const demo = isDemoTool(name)
+    const rawActs = demo
+      ? demoToolSteps(argsOrActions, result)
+      : ((name === SEQ_TOOL && Array.isArray(argsOrActions))
+          ? argsOrActions
+          : [{ action: name, params: argsOrActions }])
     const acts = rawActs.map((x) => (
       x && Array.isArray(x.actions) && x.actions.length === 1
         ? Object.assign({}, x.actions[0], { speech: x.speech })
@@ -794,9 +858,11 @@ let lastDemoId = null
       if (a && Array.isArray(a.actions)) return T('组合动作（{n} 个）', { n: a.actions.length })
       return describeAction(a.action, a.params || a)
     })
+    // 演示工具的第一行是"播放/重播哪一条"；其余工具仍是第一行动作的描述。
+    const head = demo ? demoToolLine(name, argsOrActions, result) : lines[0]
     d.appendChild(E('summary', {
-      html: '<span class="agent-act-dot"></span>' + escapeHtml(lines[0]) +
-        (lines.length > 1 ? '<span class="agent-act-more">' + escapeHtml(T('等 {n} 个动作', { n: lines.length })) + '</span>' : ''),
+      html: '<span class="agent-act-dot"></span>' + escapeHtml(head) +
+        (!demo && lines.length > 1 ? '<span class="agent-act-more">' + escapeHtml(T('等 {n} 个动作', { n: lines.length })) + '</span>' : ''),
     }))
     const body = E('div', { class: 'agent-act-body' })
     // 逐一行（带序号，便于与「演示 #N 的第 M 步」对照）
@@ -836,13 +902,19 @@ let lastDemoId = null
        *   它的回执里带着给模型看的行为规范（见 seqSummary 的说明），贴出来学生会看到
        *   "请不要重复下发同样的动作"这种内部指令 ✗（用户报："动作里有很多提示词"）。
        */
+      /**
+       * ★ 演示工具的回执里带着**整条演示的步骤**（刷新后重建记录要用）。它是给程序
+       *   看的结构化数据，直接贴出来会是一屏 JSON ⇒ 与场景动作一样只报"做了什么"。
+       */
       body.appendChild(E('div', {
         class: 'agent-act-ret',
-        text: name === SEQ_TOOL
-          ? seqSummary(result)
-          : (sensitive
-              ? T('返回：{v}', { v: T('（题目已生成，答案已冻结——在下面的题目卡里作答即可，这里不显示答案）') })
-              : T('返回：{v}', { v: JSON.stringify(result).slice(0, 400) })),
+        text: demo
+          ? (result.error ? String(result.error) : seqSummary(result))
+          : (name === SEQ_TOOL
+              ? seqSummary(result)
+              : (sensitive
+                  ? T('返回：{v}', { v: T('（题目已生成，答案已冻结——在下面的题目卡里作答即可，这里不显示答案）') })
+                  : T('返回：{v}', { v: JSON.stringify(result).slice(0, 400) }))),
       }))
     }
     d.appendChild(body)
@@ -1987,13 +2059,36 @@ let lastDemoId = null
     //   而动作标签正是"原文即键"的那类（登记在各模块的 text 表里）。
     //   不过这一遍的话，英文模式下会得到 `显示/隐藏对称元素（key="C2#1"）` 这种半中半英。
     const label = T(ACTION_LABEL[name] || name)
-    if (args && Object.keys(args).length) {
-      const kv = Object.keys(args).map((k) => k + '=' + JSON.stringify(args[k])).join(' ')
-      // ★ 括号也得走键：中文用全角「（）」、英文用半角「()」并且前面要有空格。
-      //   键写成 `（{kv}）` 是为了**没有注入 T 时逐字节不变**（回退实现是就地填占位符）。
-      return label + T('（{kv}）', { kv })
-    }
-    return label
+    /**
+     * ★★ 2026-12-05（用户截图：`playDemo（0={"actions":[{"action":…`）：
+     *   **参数里只要出现对象/数组，就绝不把 `JSON.stringify` 原文贴进气泡**。
+     *   学生读不懂，而且一长串花括号很容易被当成报错。无法给出人话时退化成
+     *   "工具名 + 一句说明（参数从略）"，绝不贴参数。
+     *   ★ 只对"扁平、短小"的参数保留 `k=v`（例如 `layer=atoms`）：它对诊断真的有用，
+     *     也是老宿主依赖的行为（见 test-core 里那条回退断言）。
+     */
+    if (!args || typeof args !== 'object') return label
+    if (Array.isArray(args)) return label + T('（参数从略）')   // 数组永远不是"一句话的参数"
+    const keys = Object.keys(args)
+    if (!keys.length) return label
+    const bulky = keys.some((k) => {
+      const v = args[k]
+      return v !== null && typeof v === 'object'
+    })
+    if (bulky) return label + T('（参数从略）')
+    const kv = keys.map((k) => k + '=' + shortParamValue(args[k])).join(' ')
+    // 长字符串（旁白、工具回执片段…）同样不贴：它比键名更没法读
+    if (kv.length > 60) return label + T('（参数从略）')
+    // ★ 括号也得走键：中文用全角「（）」、英文用半角「()」并且前面要有空格。
+    //   键写成 `（{kv}）` 是为了**没有注入 T 时逐字节不变**（回退实现是就地填占位符）。
+    return label + T('（{kv}）', { kv })
+  }
+
+  /** 参数值的短写法（只用于**扁平基元**；对象/数组在 describeAction 里就被挡掉了） */
+  function shortParamValue(v) {
+    if (typeof v === 'string') return JSON.stringify(v)
+    if (v === undefined) return 'undefined'
+    try { return JSON.stringify(v) } catch (e) { return String(v) }
   }
 
   /**
@@ -2426,8 +2521,12 @@ let lastDemoId = null
         }
       },
       onToolCall(info) {
-        // ★ 本回合是不是真的"动了手"（与动作气泡同一判据）：没动手就不能说"排了演示"
-        const isAction = info.name === SEQ_TOOL || !!ACTION_LABEL[info.name]
+        /**
+         * ★ 本回合是不是真的"动了手"（与动作气泡同一判据）：没动手就不能说"排了演示"。
+         * ★ 演示工具（playDemo / replayDemo）当然也是"动手"——它们一次播一整条脚本。
+         *   漏掉它们，本轮"只播演示、没写正文"就会被诊断成"什么都没做"。
+         */
+        const isAction = info.name === SEQ_TOOL || isDemoTool(info.name) || !!ACTION_LABEL[info.name]
         if (isAction) turnHadAction = true
         /**
          * ★★ 2026-10-14（A 方案）：**一次工具调用 = 这一回合结束** ⇒
@@ -2465,6 +2564,22 @@ let lastDemoId = null
         }
       },
       onToolResult(info) {
+        /**
+         * ★★ 2026-12-05（演示气泡显示原始 JSON）：演示工具的气泡**等到回执到手再建**。
+         *   理由：逐行「引用」要的步骤清单与真源都在回执里（参数里只有脚本 id），
+         *   在 onToolCall 建会得到一条**没有步骤行**的气泡 —— 学生点不到"第 M 步"。
+         *   放在这里建，气泡的位置仍是"这条工具调用发生时"（紧跟本轮正文）。
+         */
+        if (isDemoTool(info.name)) {
+          const res = info.result || null
+          const demoActs = res && Array.isArray(res.actions) ? res.actions : null
+          const b = addActionBubble(info.name, info.args || {}, res)
+          if (b) {
+            enrichActionBubble(b, res, demoActs,
+              (info.args && info.args.module) || info.module || null)
+          }
+          return
+        }
         if (info.name !== SEQ_TOOL || !lastBubble) return
         const failed = info.result && info.result.failed
         if (failed && failed.length) {

@@ -196,7 +196,7 @@ export function createCrystalTools(opts = {}) {
           interstices: hasIntersticeData(c.id, loadData(c.id)),
         }))
       return { count: list.length, crystals: list,
-        note: 'id 请原样使用，不要改写或推断。interstices=true 才有空隙图层；NaCl 等非最密堆积没有空隙数据，要讲 Cl⁻ 八面体空隙请用 Cu（fcc）做并排对比。' }
+        note: 'id 请原样使用，不要改写或推断。interstices=true 才有空隙图层（只有最密堆积这类结构提供这份数据）。讲 Cl⁻ 的八面体空隙时，先讲化学：这些位置不是空的，Na⁺ 正好把它们填满；要用画面作证，就把 Cu（fcc）并排对照——Cu 的八面体空隙位置就是 Na⁺ 坐的地方。' }
     },
 
     getCrystalDetail(p) {
@@ -209,7 +209,7 @@ export function createCrystalTools(opts = {}) {
         coordination: d.coordination, spaceUtilization: d.spaceUtilization,
         packingDescription: d.packingDescription, description: d.description,
         interstices: hasIntersticeData(d.id, d),
-        note: '以上为数据字段原文，未做推导。interstices=false 表示没有空隙图层；NaCl 等非最密堆积要讲 Cl⁻ 八面体空隙，请用 Cu（fcc）并排对比。',
+        note: '以上为数据字段原文，未做推导。interstices=false 表示这块结构没有空隙图层的数据（工具限制，不代表结构里没有空隙）。讲 Cl⁻ 的八面体空隙时，把 Cu（fcc）并排对照来看这些位置：Cu 的八面体空隙位置就是 Na⁺ 坐的地方。',
       }
     },
 

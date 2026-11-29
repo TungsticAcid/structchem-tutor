@@ -1735,6 +1735,57 @@ section('panel：界面故障防护（rAF 合帧 / finish 掐帧 / 空正文诊�
       panel2.destroy()
     }
 
+    // ---- ★ 演示气泡说人话；长对象/数组参数绝不贴 JSON ----
+    /**
+     * ★★ 2026-12-05（用户截图：气泡里是
+     *   `playDemo (0={"actions":[{"action":"loadCrystal","params":…`）：
+     *   ① 演示工具的"动作数组"绝不能当成 `playDemo` 的参数去 stringify；
+     *   ② 任何工具的长对象参数都退化成「工具名 + 参数从略」，不贴 JSON。
+     */
+    {
+      const dom3 = mkDom()
+      const panel3 = createPanel({
+        doc: dom3.document,
+        storageKey: 'test.panel.demo-bubble',
+        title: 't', greeting: 'g',
+        actionLabels: { setLayers: '批量切换图层', setLayer: '切换图层' },
+        sequenceToolName: 'applySceneActions',
+        getShowReasoning: () => true,
+        storyboard: SB,
+        send: async () => ({ ok: true }),
+        demoTitleById: (id) => (id === 'nacl-share-count' ? 'NaCl 晶胞里到底有几个离子' : ''),
+      })
+      panel3.init()
+      // ① 长对象参数
+      panel3.addActionBubble('setLayers', { layers: { atoms: true, bonds: false, octahedral: true } }, { ok: true })
+      // ② 演示工具：回执带 title ⇒ 摘要行说人话，逐行仍是各步动作
+      panel3.addActionBubble('playDemo', [
+        { action: 'setLayer', params: { layer: 'atoms' } },
+        { action: 'setLayers', params: { layers: { atoms: true, bonds: false } } },
+      ], { ok: true, title: 'NaCl 晶胞里到底有几个离子', demoId: 'd1', totalSteps: 2 })
+      // ③ 回执没带 title ⇒ 按脚本 id 问宿主（模块的 demoById）
+      panel3.addActionBubble('playDemo', [{ action: 'setLayer', params: { layer: 'atoms' } }],
+        { ok: true, demoScriptId: 'nacl-share-count', demoId: 'd2', totalSteps: 1 })
+      const bs3 = collect(panel3.nodes().msgBox, 'details').filter((d) => hasClass(d, 'agent-action'))
+      const sum3 = bs3.map((b) => collect(b, 'summary')[0].innerHTML)
+      const rows3 = bs3[1].querySelectorAll('.agent-act-row')
+        .map((r) => (r.children[0] && r.children[0].textContent) || '')
+      const ret3 = bs3[1].querySelectorAll('.agent-act-ret')[0]
+      check('★ 长对象参数不贴 JSON（退化成「参数从略」）',
+        /参数从略/.test(sum3[0]) && !/[{}]/.test(sum3[0].replace(/<[^>]*>/g, '')), sum3[0])
+      check('★ playDemo 气泡说人话：播放演示：<标题>（不再出现原始 JSON）',
+        /播放演示：NaCl 晶胞里到底有几个离子/.test(sum3[1]) && !/(action|params|\{)/.test(sum3[1].replace(/<[^>]*>/g, '')),
+        sum3[1])
+      check('★ 回执没带 title 时按脚本 id 查宿主标题（模块 demoById）',
+        /播放演示：NaCl 晶胞里到底有几个离子/.test(sum3[2]), sum3[2])
+      check('★ 演示工具的逐行也是人话（不贴 steps 的 JSON）',
+        rows3.length === 2 && rows3.every((x) => x && !/[{}]/.test(x) && !/"action"/.test(x)), JSON.stringify(rows3))
+      check('★ 演示工具的回执行走结构化摘要（不贴带回执 steps 的 JSON）',
+        !!ret3 && /已排好 2 步演示/.test(String(ret3.textContent)) && !/[{}]/.test(String(ret3.textContent)),
+        String(ret3 && ret3.textContent).slice(0, 80))
+      panel3.destroy()
+    }
+
     // ---- ★ 「引用」可以叠加：连点两行都在，学生自己写的话不丢 ----
     /**
      * ★★ 2026-12-02（用户："新的动作气泡可以引用动作让智能体修改吗？可以同时引用多个吗？"）：

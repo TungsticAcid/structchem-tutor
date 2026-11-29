@@ -368,7 +368,12 @@ export function createShellTools(ctx) {
       //   实测：playDemo(sectionModes) → 连播 → 播完 → playDemo(rVsD) ⇒ 新演示自己在播。
       const r = await ctx.storyboard.applySequence(
         script.steps.map((s) => Object.assign({}, s)),
-        { origin: 'script', module: sceneModuleId(), newDemo: true },
+        /**
+         * ★★ 2026-12-05：`label` 必须带上（= 脚本标题）。否则演示记录只能从首条旁白截 28 字
+         *   当标题，于是「重播演示：…」显示的是半句旁白，而不是这条演示的名字。
+         *   记录里的 label 也是收藏列表与重播回执的标题来源。
+         */
+        { origin: 'script', module: sceneModuleId(), newDemo: true, label: script.title },
       )
       return {
         ok: true,

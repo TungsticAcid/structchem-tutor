@@ -76,9 +76,11 @@ export const DEMO_SCRIPTS = [
    *   画面几乎没动，也没有让学生自己看见「顶点只占 1/8」）：
    *   这条脚本是**边说边做**的正面范例 —— 每一步都换一次画面（显隐 / 裁剪 / 对比 /
    *   空隙 / 恢复），旁白只对学生提问，不念参数名、也不替学生把总数算出来。
-   *   ★ 为什么必须并排 Cu：NaCl 不是最密堆积，数据里**没有**空隙图层；
-   *     要讲 Cl⁻ 围出的八面体空隙，只能用 Cu（fcc）的 octahedral 位置作对照，
-   *     并且只能说「Cu 的空隙」，不能说「NaCl 的空隙」。
+   *   ★ 为什么必须并排 Cu（**化学优先**的说法）：NaCl 的八面体空隙**不是空的** ——
+   *     Na⁺ 正好把它们全填满了。要让学生看见这些位置，只能用 Cu（fcc）的 octahedral
+   *     位置作对照：Cu 的八面体空隙位置，就是 Na⁺ 坐的地方。
+   *     ★ 这里的"没有空隙图层"只是**本模块的数据限制**（空隙图层只对 Cu 这类结构开放），
+   *       它不是化学结论，绝不能把它当成旁白的解释。
    */
   {
     id: 'nacl-share-count',
@@ -143,14 +145,14 @@ export const DEMO_SCRIPTS = [
         ],
       },
       {
-        // ★ 跨页：NaCl 没有空隙数据，只能借右侧 Cu 的八面体空隙作对照。
+        // ★ 跨页：先讲化学（空隙不是空的、Na⁺ 已填满），再借右侧 Cu 把位置对上。
         action: 'openCompareView',
         params: { a: 'naCl', b: 'fcc' },
-        speech: 'NaCl 自己没有空隙图层。把 Cu 型请到右边，两块并排——右边这块才是能看八面体空隙的。',
+        speech: 'NaCl 的八面体空隙不是空的——Na⁺ 正好把它们填满了。为了看清这些位置，我把 Cu 摆到右边：Cu 的八面体空隙位置，就是 Na⁺ 坐的地方。',
       },
       {
         // 左边 NaCl 收化学键（不出现任何空隙标记），只在右侧 Cu 打开八面体空隙。
-        speech: '两边都只留球和晶胞框，化学键先收起来；再只在右边 Cu 打开八面体空隙。左边不会出现标记——不是那里没有位置，而是 NaCl 没有这份数据。',
+        speech: '两边都只留球和晶胞框，化学键先收起来；再只在右边 Cu 打开八面体空隙。左边不会出现空隙标记——那些位置不是空的，早就被 Na⁺ 占满了。（本模块的空隙图层只对 Cu 这类结构开放。）',
         actions: [
           { action: 'setLayers', params: { layers: { atoms: true, wireframe: true, bonds: false } } },
           { action: 'setLayers', params: { layers: { interstices: true, octahedral: true }, side: 'right' } },
@@ -186,7 +188,7 @@ export const DEMO_SCRIPTS = [
     title: '借 Cu 型看 NaCl 的八面体空隙',
     kp: 'crystal:C5',
     crystalId: 'naCl',
-    desc: 'NaCl 本身没有空隙图层：用 Cu（fcc）的八面体空隙位置对应 Na⁺，是讲岩盐型结构的标准做法',
+    desc: 'NaCl 的八面体空隙不是空的——Na⁺ 正好把它们填满；把 Cu（fcc）并排放在右边，它的八面体空隙位置就是 Na⁺ 坐的地方，这是讲岩盐型结构的标准做法',
     steps: [
       {
         // ★ 用户要的顺序：**先隐藏 Na**。左边只剩 Cl⁻，它与右侧 Cu 的排布一眼可比 ——
@@ -199,8 +201,8 @@ export const DEMO_SCRIPTS = [
         ],
       },
       {
-        // 只在**右侧**开空隙：NaCl 没有这份数据。side 是动作层参数，对比页据此逐侧生效。
-        speech: '右边 Cu 打开八面体空隙。左侧不会冒出任何标记——不是那里没有位置，而是 NaCl 没有这份数据。',
+        // 只在**右侧**开空隙（本模块的空隙图层只对 Cu 这类结构开放）。side 是动作层参数，对比页据此逐侧生效。
+        speech: '右边 Cu 打开八面体空隙。左侧不会冒出任何标记——不是那里没有位置，而是那些位置已经都被 Na⁺ 占满了。（本模块的空隙标记只对 Cu 这类结构开放。）',
         actions: [
           { action: 'setLayers', params: { layers: { interstices: true, octahedral: true }, side: 'right' } },
         ],
