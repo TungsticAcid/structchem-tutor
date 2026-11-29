@@ -143,7 +143,7 @@ export function buildCompareQuestion(opts = {}) {
   const raw = candidates.map((c, i) => {
     let text = null
     for (const key of OPTION_KEYS) {
-      const cand = t(key, { a: c.va, b: c.vb })
+      const cand = t(key, { a: c.va, b: c.vb, na: nameA, nb: nameB })
       if (!used.has(normalized(cand))) { text = cand; break }
     }
     if (text == null) {

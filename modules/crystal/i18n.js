@@ -69,12 +69,12 @@ export const zh = Object.assign({
   // ★ 这些串都**带变量**（两块晶体的名字与两个维度的取值每次不同），故走 t() 键表，
   //   不能靠 DOM 扫描替换（那条路只认逐字节相同的整串）。
   'crystal.t.compareQuiz.stem': '{a} 与 {b} 的{dim}分别是什么？',
-  'crystal.t.compareQuiz.option': 'A 是 {a}，B 是 {b}',
+  'crystal.t.compareQuiz.option': '{na} 是 {a}，{nb} 是 {b}',
   // 备选说法：选项去重时换一种写法（语义完全一致，只是标点不同）
-  'crystal.t.compareQuiz.optionPlain': 'A：{a}；B：{b}',
-  'crystal.t.compareQuiz.optionColon': 'A 为 {a}，B 为 {b}',
+  'crystal.t.compareQuiz.optionPlain': '{na}：{a}；{nb}：{b}',
+  'crystal.t.compareQuiz.optionColon': '{na} 为 {a}，{nb} 为 {b}',
   // 极端兜底：三个说法都撞车时带编号，保证四个选项互不相同
-  'crystal.t.compareQuiz.optionFallback': 'A 是 {a}，B 是 {b}（易混说法 {n}）',
+  'crystal.t.compareQuiz.optionFallback': '{na} 是 {a}，{nb} 是 {b}（易混说法 {n}）',
   'crystal.t.compareQuiz.explain': '{a} 的{dim}是「{av}」，{b} 的{dim}是「{bv}」，两者不同。',
   'crystal.t.compareQuiz.dim.latticeType': '点阵型式',
   'crystal.t.compareQuiz.dim.coordination': '配位数',
@@ -133,10 +133,10 @@ export const en = Object.assign({
   'crystal.t.ui.10': 'Key points: {p1}',
 
   'crystal.t.compareQuiz.stem': 'What are the {dim} of {a} and {b} respectively?',
-  'crystal.t.compareQuiz.option': 'A is {a}; B is {b}',
-  'crystal.t.compareQuiz.optionPlain': 'A: {a}; B: {b}',
-  'crystal.t.compareQuiz.optionColon': 'A — {a}; B — {b}',
-  'crystal.t.compareQuiz.optionFallback': 'A is {a}; B is {b} (variant {n})',
+  'crystal.t.compareQuiz.option': '{na} is {a}; {nb} is {b}',
+  'crystal.t.compareQuiz.optionPlain': '{na}: {a}; {nb}: {b}',
+  'crystal.t.compareQuiz.optionColon': '{na} — {a}; {nb} — {b}',
+  'crystal.t.compareQuiz.optionFallback': '{na} is {a}; {nb} is {b} (variant {n})',
   'crystal.t.compareQuiz.explain': 'The {dim} of {a} is “{av}”, and that of {b} is “{bv}” — the two differ.',
   'crystal.t.compareQuiz.dim.latticeType': 'lattice type',
   'crystal.t.compareQuiz.dim.coordination': 'coordination number',
