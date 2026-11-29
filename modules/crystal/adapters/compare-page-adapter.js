@@ -133,6 +133,26 @@ export function createComparePageAdapter(page) {
     },
 
     /**
+     * 任意角度：`opts.side` 决定只转哪一侧（left/right/both，默认 both）。
+     * ★ 必须走页面的 `applyRotation`：它用 silent 方式落到各画布，
+     *   不会被「联动」把角度复制到另一侧 —— 否则 side:'right' 形同 both。
+     */
+    setRotation: (angles, opts = {}) => {
+      if (typeof page.applyRotation !== 'function') {
+        throw new Error('对比页暂不支持任意角度旋转（缺 applyRotation）')
+      }
+      page.applyRotation((opts && opts.side) || 'both', angles)
+    },
+
+    /** 自动旋转：同理逐侧；界面上的共享开关由页面方法同步 */
+    setAutoRotate: (on, speed, opts = {}) => {
+      if (typeof page.applyAutoRotate !== 'function') {
+        throw new Error('对比页暂不支持自动旋转（缺 applyAutoRotate）')
+      }
+      page.applyAutoRotate((opts && opts.side) || 'both', on, speed)
+    },
+
+    /**
      * 回设视角状态。★ 对比页**只回设左侧**（主口径），右侧随同步模式联动——
      *   若强行分别回设两侧，等于把用户的"独立模式"选择也覆盖掉。
      */

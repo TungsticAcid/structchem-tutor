@@ -53,6 +53,11 @@ export const zh = Object.assign({
   'crystal.perception.interaction': '【交互】空闲 {idle}s；切换次数 {toggles}；最近动作 {recent}',
   'crystal.perception.appearance': '【外观】原子缩放 {scale}；透明度 {opacity}',
 
+  // ---- 任意角度 / 自动旋转的人话（describeAction 用）----
+  'crystal.t.actions.rotation': '水平 {theta}°、倾斜 {phi}°',
+  'crystal.t.actions.autoOn': '开启（{speed}°/秒）',
+  'crystal.t.actions.autoOff': '关闭',
+
   // ---- 练习界面的拼装句（quiz/ui.js）----
   'crystal.t.ui.1': '判分失败：{p1}',
   'crystal.t.ui.2': '错因：{p1}',
@@ -134,6 +139,10 @@ export const en = Object.assign({
   'crystal.perception.state': '[State] module {module}{crystal}; layers {layers}',
   'crystal.perception.interaction': '[Interaction] idle {idle}s; toggles {toggles}; recent actions {recent}',
   'crystal.perception.appearance': '[Appearance] atom scale {scale}; opacity {opacity}',
+
+  'crystal.t.actions.rotation': 'horizontal {theta}°, tilt {phi}°',
+  'crystal.t.actions.autoOn': 'on ({speed}°/s)',
+  'crystal.t.actions.autoOff': 'off',
 
   'crystal.t.ui.1': 'Marking failed: {p1}',
   'crystal.t.ui.2': 'Error cause: {p1}',
@@ -328,6 +337,35 @@ export const text = Object.assign({
   '不要说「这题很简单」或直接给答案；要让学生自己重数一遍':
     'Do not say "this one is easy" or give the answer away; let the student recount it themselves',
   '你刚才是怎么数的？从哪一个位置开始？': 'How did you count just now? Which position did you start from?',
+  // ---- 2026-12：任意角度旋转 / 自动旋转（动作词汇、校验错误、面板开关）----
+  '转到指定角度': 'Rotate to a given angle',
+  '把晶体转到任意角度：theta 是水平绕一圈（0~360°，自动归一），phi 是从上到下的倾斜（0~180°，超界夹紧）。用于「从任意方向看」而不是只有俯视/正视/侧视/等轴四个预置':
+    'Rotate the crystal to any angle: theta goes all the way round horizontally (0–360°, normalised), phi tilts from top to bottom (0–180°, clamped). '
+    + 'Use it to look from an arbitrary direction, not just the four presets top / front / side / iso.',
+  'number 0~360（度，水平）': 'number 0–360 (degrees, horizontal)',
+  'number 0~180（度，倾斜）': 'number 0–180 (degrees, tilt)',
+  '自动旋转': 'Auto-rotate',
+  '让晶体绕竖直轴慢慢自动旋转，方便学生从各个方向观察。默认关闭；讲完请关掉。速度 2~60 度/秒（默认 12），越界会被夹紧':
+    'Let the crystal turn slowly about its vertical axis so the student can observe it from all directions. Off by default — switch it off when you are done. '
+    + 'Speed is 2–60 degrees/second (default 12); out-of-range values are clamped.',
+  'boolean（true 开 / false 关）': 'boolean (true = on / false = off)',
+  'number 2~60（度/秒，可选）': 'number 2–60 (degrees/second, optional)',
+  'setRotation 需要 theta 与 phi 两个数值（单位：度）':
+    'setRotation needs both theta and phi as numbers (degrees)',
+  'on 应为布尔值（true 开 / false 关）': 'on must be a boolean (true = on / false = off)',
+  'speed 应为 2~60 的数值（度/秒）': 'speed must be a number between 2 and 60 (degrees/second)',
+  '当前视图不支持任意角度旋转（缺 setRotation）':
+    'The current view does not support arbitrary-angle rotation (setRotation is missing)',
+  '当前视图不支持自动旋转（缺 setAutoRotate）':
+    'The current view does not support auto-rotate (setAutoRotate is missing)',
+  '对比页暂不支持任意角度旋转（缺 applyRotation）':
+    'The compare page does not support arbitrary-angle rotation yet (applyRotation is missing)',
+  '对比页暂不支持自动旋转（缺 applyAutoRotate）':
+    'The compare page does not support auto-rotate yet (applyAutoRotate is missing)',
+  '打开后晶体缓慢自转，方便从各方向观察；手动拖动会自动关闭。':
+    'When on, the crystal turns slowly so it can be observed from all sides; dragging it by hand switches this off.',
+  '想让学生从任何角度看，可用 setRotation 指定角度或 setAutoRotate 让它慢慢转；默认关闭，讲完请关掉。':
+    'To let the student look from any angle, use setRotation with explicit angles or setAutoRotate to let it turn slowly; it is off by default, so switch it off when you are done.',
 }, textGen)
 
 registerDict('crystal', { zh, en, text })

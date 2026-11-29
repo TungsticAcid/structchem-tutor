@@ -540,6 +540,14 @@ export const text = {
   '电子排布': 'Electron configuration',
   '电负性': 'Electronegativity',
   '原子半径': 'Atomic radius',
+
+  // ---------------------------------------------------------------------
+  // 控制面板「视角」区（components/layer-control.js）
+  // ---------------------------------------------------------------------
+  '自动旋转': 'Auto-rotate',
+  '视角': 'View',
+  '打开后晶体缓慢自转，方便从各方向观察；手动拖动会自动关闭。':
+    'When on, the crystal turns slowly so it can be observed from all sides; dragging it by hand switches this off.',
 }
 
 registerDict('crystal-h5', { zh, en, text })

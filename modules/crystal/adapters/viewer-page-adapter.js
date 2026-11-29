@@ -217,6 +217,29 @@ export function createViewerPageAdapter(page) {
     },
 
     /**
+     * 任意角度旋转：优先走页面方法（它会把状态/控件一起收敛），
+     * 页面没有时退回画布方法（老页面/测试桩）。
+     */
+    setRotation: (angles) => {
+      if (typeof page.setRotation === 'function') {
+        page.setRotation(angles)
+        return
+      }
+      const c = canvasOf()
+      if (c && typeof c.setRotation === 'function') c.setRotation(angles)
+    },
+
+    /** 自动旋转：同上，页面方法负责让控制面板开关与 AI 动作是**同一个状态** */
+    setAutoRotate: (on, speed) => {
+      if (typeof page.setAutoRotate === 'function') {
+        page.setAutoRotate(on, speed)
+        return
+      }
+      const c = canvasOf()
+      if (c && typeof c.setAutoRotate === 'function') c.setAutoRotate(on, speed)
+    },
+
+    /**
      * 门面用它作为 DOM 事件的宿主（`onAction` 的事件绑定）。
      * 返回 canvas 容器。
      */

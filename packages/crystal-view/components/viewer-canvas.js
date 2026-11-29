@@ -53,6 +53,35 @@ const DEFAULT_PAN_Y_FACTOR = 0
  */
 const VIEW_FIT_MARGIN = 0.45
 
+/**
+ * 自动旋转（turntable）的默认值。
+ *
+ * ★ 12°/s 是"看得出在转、又不至于晕"的速度：一圈 30 秒，刚好够学生把
+ *   顶点/棱心/面心逐个看清；更快就看不清位置关系了。
+ * ★ 范围 2~60 由 setAutoRotate 程序夹紧（不靠提示词约束）。
+ */
+const AUTO_ROTATE_DEFAULT_SPEED = 12
+const AUTO_ROTATE_MIN_SPEED = 2
+const AUTO_ROTATE_MAX_SPEED = 60
+
+/** 只绕世界 Y 轴转（屏幕上是"转台"，不改变缩放与相机） */
+const WORLD_Y_AXIS = new THREE.Vector3(0, 1, 0)
+const WORLD_X_AXIS = new THREE.Vector3(1, 0, 0)
+
+/** 角度归一到 [0,360) */
+function normalizeDeg(v) {
+  const n = Number(v)
+  if (!Number.isFinite(n)) return 0
+  return ((n % 360) + 360) % 360
+}
+
+/** 角度夹到 [min,max]；非数值返回 fallback */
+function clampDeg(v, min, max, fallback) {
+  const n = Number(v)
+  if (!Number.isFinite(n)) return fallback
+  return Math.min(max, Math.max(min, n))
+}
+
 /** 需要重建场景的属性（几何/模型变化） */
 const REBUILD_PROPS = ['modelType', 'atomScale', 'stickRadius', 'cellDisplayMode', 'opacity', 'fractionalShift', 'partialAtoms', 'auxiliaryLineAboveAtoms']
 /** 仅需更新可见性的属性（无需重建场景） */
@@ -122,6 +151,19 @@ export class ViewerCanvas {
       lights: {},
       _theta: Math.PI / 4,
       _phi: Math.atan(Math.sqrt(2)),
+      /**
+       * 晶体自身的旋转角（**度**，与相机轨道角 `_theta/_phi` 不是一回事）。
+       * `thetaDeg` 绕世界 Y 轴（水平绕一圈），`phiDeg` 绕世界 X 轴（从上到下倾斜）。
+       * ★ 这两项是自动旋转/任意角度动作的**状态真源**：拖拽与 AI 动作都写回这里，
+       *   快照直接读它，避免"画面转了、读数还是 0"。
+       */
+      _rotationThetaDeg: 0,
+      _rotationPhiDeg: 0,
+      /** 自动旋转：默认关闭（需求明确要求） */
+      _autoRotate: false,
+      _autoRotateSpeed: AUTO_ROTATE_DEFAULT_SPEED,
+      /** 上一帧自动旋转的时间戳（0 = 下一帧只校准时间，不推进角度） */
+      _autoRotateLast: 0,
       _suppressViewEvent: false,
       _loadedCrystalId: null,
       _rebuilding: false,
@@ -495,7 +537,14 @@ export class ViewerCanvas {
       s.animFrameId = 0
       const st = this._state
       if (!st.renderer || !st.scene || !st.camera) return
+      /**
+       * ★ 自动旋转**并入现有帧循环**（不新开 setInterval）：
+       *   先在渲染前推进角度，再画这一帧；只要它还开着，就继续排下一帧。
+       *   关掉时循环自然停下，回到原来的按需重绘（静止不烧 GPU）。
+       */
+      this._advanceAutoRotate(performance.now())
       st.renderer.render(st.scene, st.camera)
+      if (st._autoRotate) this.invalidate()
     })
   }
 
@@ -906,11 +955,16 @@ export class ViewerCanvas {
       case 'rotate': {
         const { deltaTheta, deltaPhi } = result.data
         if (!s.crystalRoot) return
+        // ★ 用户一拖就停自动旋转：否则松手后它继续转，学生说"我手动转它又自己转回去"
+        this._stopAutoRotate()
         const up = new THREE.Vector3(0, 1, 0).applyQuaternion(s.orbitQuat).normalize()
         const qH = new THREE.Quaternion().setFromAxisAngle(up, deltaTheta)
         const right = new THREE.Vector3(1, 0, 0).applyQuaternion(s.orbitQuat).normalize()
         const qV = new THREE.Quaternion().setFromAxisAngle(right, deltaPhi)
         s.crystalRoot.quaternion.copy(qH.multiply(qV).multiply(s.crystalRoot.quaternion)).normalize()
+        // 把这次拖拽的新角度写回状态（供 getViewState / 快照读取）
+        s._rotationThetaDeg = normalizeDeg(s._rotationThetaDeg + THREE.MathUtils.radToDeg(deltaTheta))
+        s._rotationPhiDeg = clampDeg(s._rotationPhiDeg + THREE.MathUtils.radToDeg(deltaPhi), 0, 180, s._rotationPhiDeg)
         updateWorldClipPlanes(s.atomsGroup, s.crystalRoot, THREE)
         // ★ 与 `_onMouseMove` 同源的问题：这条路径**不动相机**，必须自己触发重绘，
         //   否则画面只能靠 1 Hz 兜底更新——手感就是"旋转一顿一顿"。
@@ -982,11 +1036,15 @@ export class ViewerCanvas {
     if (ms.button === 0 && s.crystalRoot) {
       const deltaTheta = dx * MOUSE_ROTATE_SENSITIVITY
       const deltaPhi = dy * MOUSE_ROTATE_SENSITIVITY
+      // ★ 同触摸：用户开始拖拽 ⇒ 关掉自动旋转
+      this._stopAutoRotate()
       const up = new THREE.Vector3(0, 1, 0).applyQuaternion(s.orbitQuat).normalize()
       const qH = new THREE.Quaternion().setFromAxisAngle(up, deltaTheta)
       const right = new THREE.Vector3(1, 0, 0).applyQuaternion(s.orbitQuat).normalize()
       const qV = new THREE.Quaternion().setFromAxisAngle(right, deltaPhi)
       s.crystalRoot.quaternion.copy(qH.multiply(qV).multiply(s.crystalRoot.quaternion)).normalize()
+      s._rotationThetaDeg = normalizeDeg(s._rotationThetaDeg + THREE.MathUtils.radToDeg(deltaTheta))
+      s._rotationPhiDeg = clampDeg(s._rotationPhiDeg + THREE.MathUtils.radToDeg(deltaPhi), 0, 180, s._rotationPhiDeg)
       updateWorldClipPlanes(s.atomsGroup, s.crystalRoot, THREE)
     } else if (ms.button === 2) {
       // 右键拖动：平移（dy 屏幕向下为正，场景应跟随鼠标 → panY 取正）
@@ -1128,6 +1186,95 @@ export class ViewerCanvas {
 
   // ==================== 视角方法 ====================
 
+  /**
+   * 由 `(thetaDeg, phiDeg)` 构造晶体自身的旋转四元数：
+   *   q = Ry(theta) · Rx(phi)
+   * 与 setView/resetView 一样**只设 quaternion**，不另造一套矩阵。
+   * ★ 用显式角度（而不是每帧从四元数反解）是有意的：自动旋转时 theta 要能
+   *   连续累加，反解在 phi≈0/180 的万向锁附近会跳变。
+   */
+  _rotationQuaternion(thetaDeg, phiDeg) {
+    const qY = new THREE.Quaternion().setFromAxisAngle(WORLD_Y_AXIS, THREE.MathUtils.degToRad(thetaDeg))
+    const qX = new THREE.Quaternion().setFromAxisAngle(WORLD_X_AXIS, THREE.MathUtils.degToRad(phiDeg))
+    return qY.multiply(qX)
+  }
+
+  /**
+   * 自动旋转推进一帧（由 `invalidate()` 的 rAF 回调调用）。
+   * ★ 用**时间差**推进，而不是"每帧固定角度"：帧率高低不会改变转速。
+   *   页面从后台回来时 dt 可能很大，夹到 0.1s，避免画面突然跳半圈。
+   * @returns {boolean} 这一帧是否真的转了
+   */
+  _advanceAutoRotate(now) {
+    const s = this._state
+    if (!s._autoRotate || !s.crystalRoot) return false
+    if (!s._autoRotateLast) {
+      s._autoRotateLast = now
+      return false
+    }
+    const dt = Math.min(Math.max((now - s._autoRotateLast) / 1000, 0), 0.1)
+    s._autoRotateLast = now
+    if (dt <= 0) return false
+    const delta = s._autoRotateSpeed * dt
+    const q = new THREE.Quaternion().setFromAxisAngle(WORLD_Y_AXIS, THREE.MathUtils.degToRad(delta))
+    s.crystalRoot.quaternion.copy(q.multiply(s.crystalRoot.quaternion)).normalize()
+    s._rotationThetaDeg = normalizeDeg(s._rotationThetaDeg + delta)
+    updateWorldClipPlanes(s.atomsGroup, s.crystalRoot, THREE)
+    return true
+  }
+
+  /** 用户自己开始拖拽时调用：关掉自动旋转并清掉计时，避免"手动转它又自己转回去" */
+  _stopAutoRotate() {
+    const s = this._state
+    if (!s._autoRotate) return
+    s._autoRotate = false
+    s._autoRotateLast = 0
+  }
+
+  /**
+   * 自动旋转（turntable）开关。
+   * @param {boolean} on
+   * @param {number} [speedDegPerSec] 2~60 度/秒，缺省保持当前值（默认 12）
+   * @param {{silent?:boolean}} [opts] silent=true 时不派发 viewstatechange
+   *        （对比页逐侧动作要靠它避免被"联动"复制到另一侧）
+   */
+  setAutoRotate(on, speedDegPerSec, opts = {}) {
+    const s = this._state
+    if (speedDegPerSec != null) {
+      s._autoRotateSpeed = clampDeg(speedDegPerSec, AUTO_ROTATE_MIN_SPEED, AUTO_ROTATE_MAX_SPEED, s._autoRotateSpeed)
+    }
+    const next = !!on
+    const changed = s._autoRotate !== next
+    s._autoRotate = next
+    s._autoRotateLast = 0
+    if (next) this.invalidate()
+    if (changed && !(opts && opts.silent)) this._notifyViewChange()
+    return true
+  }
+
+  /**
+   * 把晶体转到指定方位角/极角（**度**）。
+   *   theta 0~360（水平绕一圈，自动归一），phi 0~180（从上到下倾斜，超界夹紧）
+   * @param {{theta?:number, phi?:number}} angles
+   * @param {{silent?:boolean}} [opts]
+   */
+  setRotation(angles = {}, opts = {}) {
+    const s = this._state
+    const theta = angles.theta != null ? normalizeDeg(angles.theta) : s._rotationThetaDeg
+    const phi = angles.phi != null
+      ? clampDeg(angles.phi, 0, 180, s._rotationPhiDeg)
+      : s._rotationPhiDeg
+    s._rotationThetaDeg = theta
+    s._rotationPhiDeg = phi
+    if (s.crystalRoot) {
+      s.crystalRoot.quaternion.copy(this._rotationQuaternion(theta, phi))
+      updateWorldClipPlanes(s.atomsGroup, s.crystalRoot, THREE)
+    }
+    this.invalidate()
+    if (!(opts && opts.silent)) this._notifyViewChange()
+    return true
+  }
+
   _makeOrbitQuat(theta, phi) {
     const qY = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), theta)
     const qX = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), phi - Math.PI / 2)
@@ -1194,6 +1341,10 @@ export class ViewerCanvas {
     // ★ frustum 用**当前**宽高比重算（面板开合 / 布局切换会改宽高比），与拟合同一式子
     this._applyFrustumFor(home.radius)
     if (s.crystalRoot) s.crystalRoot.quaternion.set(0, 0, 0, 1)
+    // 复位也把"晶体自身旋转"归零，并停掉自动旋转（否则刚复位就又转走了）
+    s._rotationThetaDeg = 0
+    s._rotationPhiDeg = 0
+    this._stopAutoRotate()
     /**
      * ★★ 2026-12-03（用户："裁剪后部分原子变成薄片，尤其切换/复位之后"）：
      *   裁剪平面是**世界空间**的，必须跟着 `crystalRoot` 的四元数走。
@@ -1220,6 +1371,9 @@ export class ViewerCanvas {
     }
     this._resetViewParams(theta, phi, DEFAULT_RADIUS)
     if (s.crystalRoot) s.crystalRoot.quaternion.set(0, 0, 0, 1)
+    // 预置视角把晶体自身旋转也归零；自动旋转可继续（若开着，从 0 开始转）
+    s._rotationThetaDeg = 0
+    s._rotationPhiDeg = 0
     // 同上：复位旋转后必须同步世界裁剪平面，否则裁剪与原子错位（薄片）
     updateWorldClipPlanes(s.atomsGroup, s.crystalRoot, THREE)
     this._updateCameraPosition()
@@ -1235,6 +1389,11 @@ export class ViewerCanvas {
       crystalQuat: s.crystalRoot
         ? { x: s.crystalRoot.quaternion.x, y: s.crystalRoot.quaternion.y, z: s.crystalRoot.quaternion.z, w: s.crystalRoot.quaternion.w }
         : { x: 0, y: 0, z: 0, w: 1 },
+      /** 晶体自身旋转（度）：theta 水平绕一圈、phi 从上到下倾斜 */
+      thetaDeg: +s._rotationThetaDeg.toFixed(2),
+      phiDeg: +s._rotationPhiDeg.toFixed(2),
+      autoRotate: !!s._autoRotate,
+      autoRotateSpeed: s._autoRotateSpeed,
       frustumSize: s._frustumSize || null,
       target: { x: s.target.x, y: s.target.y, z: s.target.z }
     }
@@ -1284,6 +1443,13 @@ export class ViewerCanvas {
     if (state.radius != null) s.radius = state.radius
     if (state.panOffset != null) s.panOffset = { x: state.panOffset.x, y: state.panOffset.y, z: state.panOffset.z }
     if (state.target != null) s.target = { x: state.target.x, y: state.target.y, z: state.target.z }
+    // 晶体自身旋转（度）也随视角状态一起回设/联动；旧快照没有这两项时保持现状
+    if (state.thetaDeg != null) s._rotationThetaDeg = normalizeDeg(state.thetaDeg)
+    if (state.phiDeg != null) s._rotationPhiDeg = clampDeg(state.phiDeg, 0, 180, s._rotationPhiDeg)
+    if (state.autoRotate != null) {
+      // silent：这里本来就处于 _suppressViewEvent 的联动/回设上下文，不应再派发事件
+      this.setAutoRotate(!!state.autoRotate, state.autoRotateSpeed, { silent: true })
+    }
 
     if (state.theta != null && state.phi != null) {
       s.orbitQuat = this._makeOrbitQuat(state.theta, state.phi)

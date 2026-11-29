@@ -90,6 +90,12 @@ export class ComparePage {
       // ★ 高亮元素（两侧共享）：由智能体的 highlightAtoms 动作设置，见 applyIntent。
       //   各画布按元素符号匹配点亮自己含有的元素（"高亮 Na 和 Cs"左亮 Na、右亮 Cs）。
       highlightElements: null,
+      /**
+       * 自动旋转：界面上的按钮**两侧同步**开关；AI 可用 side 只开某一侧。
+       * 逐侧实际状态以两侧画布的 getViewState().autoRotate 为准（快照从那里读）。
+       */
+      autoRotate: false, autoRotateSpeed: 12,
+      leftAutoRotate: false, rightAutoRotate: false,
       lightConfig: [
         { id: 'ambient', type: 'ambient', color: '#ffffff', intensity: 0.82 },
         { id: 'key', type: 'directional', color: '#ffffff', intensity: 0.85, posX: 5, posY: 8, posZ: 5 },
@@ -285,10 +291,67 @@ export class ComparePage {
     return changed
   }
 
+  /**
+   * 任意角度旋转（AI 的 setRotation 落点）。
+   * @param {'left'|'right'|'both'} side
+   * @param {{theta:number, phi:number}} angles
+   */
+  applyRotation(side, angles) {
+    const targets = side === 'right' ? [this._rightCanvas]
+      : side === 'left' ? [this._leftCanvas]
+        : [this._leftCanvas, this._rightCanvas]
+    for (const c of targets) {
+      // ★ silent：逐侧动作不能被「联动」复制到另一侧（否则 side:'right' 形同 both）
+      if (c && typeof c.setRotation === 'function') c.setRotation(angles, { silent: true })
+    }
+  }
+
+  /**
+   * 自动旋转（AI 的 setAutoRotate 落点 + 界面共享开关）。
+   * ★ 逐侧记录实际状态，供按钮高亮与快照使用；界面按钮只在**两侧都开**时高亮。
+   */
+  applyAutoRotate(side, on, speed) {
+    if (speed != null && Number.isFinite(Number(speed))) this._state.autoRotateSpeed = Number(speed)
+    const sp = this._state.autoRotateSpeed
+    if (side === 'left' || side === 'both') {
+      if (this._leftCanvas && typeof this._leftCanvas.setAutoRotate === 'function') {
+        this._leftCanvas.setAutoRotate(!!on, sp, { silent: true })
+      }
+      this._state.leftAutoRotate = !!on
+    }
+    if (side === 'right' || side === 'both') {
+      if (this._rightCanvas && typeof this._rightCanvas.setAutoRotate === 'function') {
+        this._rightCanvas.setAutoRotate(!!on, sp, { silent: true })
+      }
+      this._state.rightAutoRotate = !!on
+    }
+    if (side === 'both') this._state.autoRotate = !!on
+    this._updateRotateButton()
+  }
+
+  /** 对比页共享的自动旋转按钮：任意一侧在转就视为"开"，点一下两侧一起开/关 */
+  _onToggleRotate() {
+    const next = !(this._state.leftAutoRotate || this._state.rightAutoRotate)
+    this._state.autoRotate = next
+    this.applyAutoRotate('both', next)
+  }
+
+  /** 刷新按钮高亮/文案（不重建 DOM，否则会打断正在进行的拖拽） */
+  _updateRotateButton() {
+    const btn = this._container?.querySelector('#cpToggleRotate')
+    if (!btn) return
+    // ★ AI 可能只开了某一侧（side:'right'）：只要有一侧在转，按钮就应显示"开"，
+    //   否则学生会看到右侧在转、按钮却是暗的（与查看页"AI 开、界面也开"同一条）。
+    const anyOn = !!(this._state.leftAutoRotate || this._state.rightAutoRotate)
+    btn.classList.toggle('active', anyOn)
+  }
+
   /** 某一侧的可感知状态（供快照与"回到演示前"逐侧还原） */
   sideSnapshot(side) {
     const s = this._state
     const pre = side === 'right' ? 'right' : 'left'
+    const canvas = side === 'right' ? this._rightCanvas : this._leftCanvas
+    const vs = canvas && typeof canvas.getViewState === 'function' ? canvas.getViewState() : null
     return {
       crystalId: (side === 'right' && this._crystalIdB) ? this._crystalIdB : this._crystalId,
       showAtoms: s[pre + 'ShowAtoms'],
@@ -314,6 +377,14 @@ export class ComparePage {
        */
       equivalentIndex: s[pre + 'EquivalentIndex'] || 0,
       fractionalShift: [...(s[pre + 'FractionalShift'] || [0, 0, 0])],
+      /**
+       * ★ 逐侧记录"转到哪个角度 / 是否自动旋转"：对比页两侧本就独立，
+       *   快照必须能证明「只转了右侧、左侧没动」，也能被「回到演示前」逐侧还原。
+       */
+      rotation: vs && typeof vs.thetaDeg === 'number'
+        ? { thetaDeg: vs.thetaDeg, phiDeg: vs.phiDeg } : null,
+      autoRotate: !!(vs && vs.autoRotate),
+      autoRotateSpeed: vs && typeof vs.autoRotateSpeed === 'number' ? vs.autoRotateSpeed : null,
     }
   }
 
@@ -394,6 +465,8 @@ export class ComparePage {
     }
     const btnSync = this._container?.querySelector('#cpToggleSync')
     if (btnSync) btnSync.textContent = s.syncMode ? t('pages.compare.syncOn') : t('pages.compare.syncOff')
+    const btnRotate = this._container?.querySelector('#cpToggleRotate')
+    if (btnRotate) btnRotate.textContent = t('pages.compare.autoRotate')
     const btnSet = this._container?.querySelector('#cpToggleSettings')
     if (btnSet) {
       btnSet.textContent = this._settingsExpanded
@@ -454,6 +527,7 @@ export class ComparePage {
               ? t('pages.compare.toVertical') : t('pages.compare.toHorizontal')}</span>
             <span class="cp-btn${s.syncMode ? ' active' : ''}" id="cpToggleSync">${s.syncMode
               ? t('pages.compare.syncOn') : t('pages.compare.syncOff')}</span>
+            <span class="cp-btn${s.leftAutoRotate || s.rightAutoRotate ? ' active' : ''}" id="cpToggleRotate">${t('pages.compare.autoRotate')}</span>
             <span class="cp-btn" id="cpAlignView">↺对齐视角</span>
             <span class="cp-btn" id="cpAlignStyle">≡对齐样式</span>
             <span class="cp-btn${this._settingsExpanded ? ' active' : ''}" id="cpToggleSettings">⚙设置</span>
@@ -649,6 +723,7 @@ export class ComparePage {
     c.querySelector('#cpBack')?.addEventListener('click', () => router.navigate('/crystal'))
     c.querySelector('#cpToggleLayout')?.addEventListener('click', () => this._onToggleLayout())
     c.querySelector('#cpToggleSync')?.addEventListener('click', () => this._onToggleSync())
+    c.querySelector('#cpToggleRotate')?.addEventListener('click', () => this._onToggleRotate())
     c.querySelector('#cpAlignView')?.addEventListener('click', () => this._onAlignViews())
     c.querySelector('#cpAlignStyle')?.addEventListener('click', () => this._onAlignStyle())
     c.querySelector('#cpToggleSettings')?.addEventListener('click', () => this._onToggleSettings())
@@ -1141,7 +1216,8 @@ export class ComparePage {
 
     if (this._pendingViewState) {
       const vs = this._pendingViewState
-      const rotationState = { theta: vs.theta, phi: vs.phi, panOffset: { x:0,y:0,z:0 }, crystalQuat: vs.crystalQuat || { x:0,y:0,z:0,w:1 } }
+      const rotationState = { theta: vs.theta, phi: vs.phi, panOffset: { x:0,y:0,z:0 }, crystalQuat: vs.crystalQuat || { x:0,y:0,z:0,w:1 },
+        thetaDeg: vs.thetaDeg, phiDeg: vs.phiDeg }
       this._leftCanvas?.applyViewState(rotationState)
       this._rightCanvas?.applyViewState(rotationState)
       this._pendingViewState = null
@@ -1168,10 +1244,34 @@ export class ComparePage {
   }
 
   _onViewStateChange(source, viewState) {
+    /**
+     * ★ 用户拖拽时画布会**自动关掉自动旋转**，这里要把逐侧标记与按钮同步过来；
+     *   否则画面已经不转了、按钮还亮着。联动模式下下面的 applyViewState 里带着
+     *   `autoRotate:false`，另一侧也会一起停（这正是"手动接管"该有的行为）。
+     */
+    if (viewState && typeof viewState.autoRotate === 'boolean') {
+      if (source === 'left' && this._state.leftAutoRotate !== viewState.autoRotate) {
+        this._state.leftAutoRotate = viewState.autoRotate
+        this._updateRotateButton()
+      } else if (source === 'right' && this._state.rightAutoRotate !== viewState.autoRotate) {
+        this._state.rightAutoRotate = viewState.autoRotate
+        this._updateRotateButton()
+      }
+    }
     if (!this._state.syncMode || this._syncing) return
     this._syncing = true
     if (source === 'left') this._rightCanvas?.applyViewState(viewState)
     else this._leftCanvas?.applyViewState(viewState)
+    /**
+     * ★ 联动时"自动旋转开关"也要一起对齐：applyViewState 会 silent 地把另一侧
+     *   setAutoRotate(false)，但不会派发事件 ⇒ 页面里的逐侧标记必须在这里同步，
+     *   否则会出现"右侧已停、按钮还亮着"的状态漂移。
+     */
+    if (viewState && typeof viewState.autoRotate === 'boolean') {
+      this._state.leftAutoRotate = viewState.autoRotate
+      this._state.rightAutoRotate = viewState.autoRotate
+      this._updateRotateButton()
+    }
     this._syncing = false
   }
 

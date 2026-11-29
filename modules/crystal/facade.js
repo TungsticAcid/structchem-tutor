@@ -131,6 +131,18 @@ export function createCrystalFacade(opts = {}) {
       view: viewState
         ? { theta: round(viewState.theta), phi: round(viewState.phi), radius: round(viewState.radius) }
         : null,
+      /**
+       * ★ 任意角度 / 自动旋转（2026-12）：`view` 里的 theta/phi 是**相机轨道角**，
+       *   容易与"晶体转了多少度"混淆。这里单列 `rotation`（晶体自身旋转）与
+       *   `autoRotate`，模型/「回到演示前」都能直接读，不必从四元数反算。
+       *   对比页逐侧状态仍走 `compareSides`（每侧各有 rotation / autoRotate）。
+       */
+      rotation: viewState && typeof viewState.thetaDeg === 'number'
+        ? { thetaDeg: round(viewState.thetaDeg), phiDeg: round(viewState.phiDeg) }
+        : null,
+      autoRotate: !!(viewState && viewState.autoRotate),
+      autoRotateSpeed: viewState && typeof viewState.autoRotateSpeed === 'number'
+        ? viewState.autoRotateSpeed : null,
       // ★ 完整视角状态（含 crystalQuat / panOffset / frustumSize）：上面的 `view` 是
       //   给人看/给模型读的**简化版**（只要角度与距离）；而"回到演示前"要**精确回设**，
       //   少一项都会留下"半新半旧"的相机状态。两者并存：简化版供感知，完整版供还原。
@@ -329,6 +341,24 @@ export function createCrystalFacade(opts = {}) {
       case 'resetView':
         view.resetView()
         return
+      /**
+       * ★ 任意角度 / 自动旋转：走**专用方法**而不是 setProps。
+       *   它们改的是 `crystalRoot.quaternion`（视图内部状态），不是图层/外观属性；
+       *   对比页要靠 `opts.side` 决定只转哪一侧（默认 both）。
+       *   视图没实现时明确报错，而不是静默不动。
+       */
+      case 'setRotation':
+        if (typeof view.setRotation !== 'function') {
+          throw new Error('当前视图不支持任意角度旋转（缺 setRotation）')
+        }
+        view.setRotation({ theta: p.theta, phi: p.phi }, { side: p.side })
+        return
+      case 'setAutoRotate':
+        if (typeof view.setAutoRotate !== 'function') {
+          throw new Error('当前视图不支持自动旋转（缺 setAutoRotate）')
+        }
+        view.setAutoRotate(p.on, p.speed, { side: p.side })
+        return
       case 'setCellDisplayMode':
         view.setProps({ cellDisplayMode: p.mode }, { side: p.side })
         return
@@ -476,6 +506,19 @@ export function createCrystalFacade(opts = {}) {
             const patch = Object.assign({}, snapSide)
             delete patch.crystalId
             try { view.applySideProps(s, patch) } catch (e) { failed++ }
+            /**
+             * ★ 逐侧恢复"转到指定角度 / 自动旋转"：它们不在 applySideProps 的
+             *   图层外观字段里（那是四元数状态），故显式调专用方法。
+             *   快照缺这两项（旧版本快照）时跳过，保持现状。
+             */
+            try {
+              if (snapSide.rotation && typeof view.setRotation === 'function') {
+                view.setRotation(snapSide.rotation, { side: s })
+              }
+              if (typeof snapSide.autoRotate === 'boolean' && typeof view.setAutoRotate === 'function') {
+                view.setAutoRotate(snapSide.autoRotate, snapSide.autoRotateSpeed, { side: s })
+              }
+            } catch (e) { /* 角度回不去不影响其它字段的回退 */ }
           }
           if (state.viewState && typeof view.setViewState === 'function') {
             try { view.setViewState(state.viewState) } catch (e) { /* 视角回不去不该让整次回退失败 */ }

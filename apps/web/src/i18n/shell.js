@@ -158,7 +158,8 @@ export const zh = {
     + '★「再出一道 / 换一题 / 再来几道 / 考考我」**同样算要出题**：先 declareIntent(quiz) 再 generateQuiz，'
     + '不要反问"你要做吗"、也不要只用文字描述一道题。'
     + '也**不要**在正文里自己编题：'
-    + '题干与选项必须来自 generateQuiz，答案由程序冻结，否则学生没有题目卡、也无法判分。',
+    + '题干与选项必须来自 generateQuiz，答案由程序冻结，否则学生没有题目卡、也无法判分。'
+    + '★ 想让学生从任何角度看，可用 setRotation 指定角度或 setAutoRotate 让它慢慢转；默认关闭，讲完请关掉。',
   'shell.prompt.roleOrbit': '节面数、径向峰位、能级、简并度等一切数值必须用 queryOrbital 取得，不要凭记忆或口算。',
   /**
    * ★★ 2026-10-14（用户两条）：① "甲烷对称元素全部显示出来有点乱，智能体应避免把对称元素
@@ -472,7 +473,9 @@ export const en = {
     + '(it is available in that next round). ★ “Another one / a different question / quiz me” also counts as a request for '
     + 'a question: call declareIntent(quiz) then generateQuiz; do not ask “do you want one?” and do not merely describe a '
     + 'question in prose. Never write a question yourself: the stem and options must come from '
-    + 'generateQuiz so the answer is frozen by code — otherwise the student gets no question card and no marking.',
+    + 'generateQuiz so the answer is frozen by code — otherwise the student gets no question card and no marking. '
+    + '★ To let the student look from any angle, use setRotation with explicit angles or setAutoRotate to let it turn slowly; '
+    + 'it is off by default, so switch it off when you are done.',
   'shell.prompt.roleOrbit': 'For any number — node count, radial peak positions, energy levels, degeneracy — '
     + 'obtain it with queryOrbital. Never rely on memory or mental arithmetic.',
   'shell.prompt.roleSymmetry': 'Always obtain point-group symbols and symmetry-element lists with queryPointGroup; '

@@ -169,6 +169,28 @@ export const VOCAB = {
     desc: '复位视角与缩放',
     params: {},
   },
+  /**
+   * ★ 任意角度旋转（不只剩 top/front/side/iso 四个预置）。
+   *   theta 是**水平绕一圈**、phi 是**从上到下倾斜**——用学生听得懂的话写进 desc，
+   *   因为模型会照着这句向学生解释。取值由 validate 程序化归一并夹紧。
+   */
+  setRotation: {
+    label: '转到指定角度',
+    group: '视角',
+    desc: '把晶体转到任意角度：theta 是水平绕一圈（0~360°，自动归一），phi 是从上到下的倾斜（0~180°，超界夹紧）。用于「从任意方向看」而不是只有俯视/正视/侧视/等轴四个预置',
+    params: { theta: 'number 0~360（度，水平）', phi: 'number 0~180（度，倾斜）' },
+    side: '可选：对比页里改哪一侧——left（左）/ right（右）/ both（两侧，默认）。单视图忽略它',
+  },
+  /**
+   * ★ 自动旋转（turntable）：默认关闭。讲完要关掉，否则学生会以为画面"自己动"。
+   */
+  setAutoRotate: {
+    label: '自动旋转',
+    group: '视角',
+    desc: '让晶体绕竖直轴慢慢自动旋转，方便学生从各个方向观察。默认关闭；讲完请关掉。速度 2~60 度/秒（默认 12），越界会被夹紧',
+    params: { on: 'boolean（true 开 / false 关）', speed: 'number 2~60（度/秒，可选）' },
+    side: '可选：对比页里改哪一侧——left（左）/ right（右）/ both（两侧，默认）。单视图忽略它',
+  },
   setCellDisplayMode: {
     label: '切换晶胞显示',
     group: '结构',
@@ -291,6 +313,35 @@ function validateInner(name, p, ctx = {}) {
     }
     case 'resetView':
       return { params: {} }
+    /**
+     * 任意角度：theta/phi 必须先能转成数（否则拒绝），再**程序化**归一/夹紧：
+     *   theta 任意角 → [0,360)；phi 超界 → [0,180] 边界。
+     * ★ 不接受"缺一个就猜"：两个角必须同时给，否则模型可能只传 theta 让 phi 停在
+     *   上一次的怪异角度，学生看到的画面与旁白不一致。
+     */
+    case 'setRotation': {
+      const theta = clamp(p.theta, -Infinity, Infinity)
+      const phi = clamp(p.phi, -Infinity, Infinity)
+      if (theta == null || phi == null) {
+        return { err: 'setRotation 需要 theta 与 phi 两个数值（单位：度）' }
+      }
+      return {
+        params: {
+          theta: ((theta % 360) + 360) % 360,
+          phi: clamp(phi, 0, 180),
+        },
+      }
+    }
+    case 'setAutoRotate': {
+      if (typeof p.on !== 'boolean') return { err: 'on 应为布尔值（true 开 / false 关）' }
+      const out = { on: p.on }
+      if (p.speed != null) {
+        const speed = clamp(p.speed, 2, 60)
+        if (speed == null) return { err: 'speed 应为 2~60 的数值（度/秒）' }
+        out.speed = speed
+      }
+      return { params: out }
+    }
     case 'setCellDisplayMode': {
       if (CELL_MODES.indexOf(p.mode) < 0) return { err: t('crystal.t.actions.5', { p1: (CELL_MODES.join('/')) }) }
       return { params: { mode: p.mode } }
@@ -397,6 +448,13 @@ function joinList(items) {
   return items.join(i18n.lang === 'en' ? ', ' : '、')
 }
 
+/** 角度显示：整数就不带小数，否则保留 1 位（45 → 45，22.5 → 22.5） */
+function round1(v) {
+  const n = Number(v)
+  if (!Number.isFinite(n)) return '0'
+  return String(Math.round(n * 10) / 10)
+}
+
 /**
  * 图层 id → 面板/旁白里的**短语**。
  *
@@ -474,6 +532,20 @@ export function describeAction(name, params, opts = {}) {
       break
     case 'setView':
       detail = p.direction ? tr(VIEW_LABELS[p.direction] || p.direction) : ''
+      break
+    /**
+     * ★ 任意角度 / 自动旋转的"人话"：不出现 theta=45 这种键名，
+     *   而是学生能直接读的「水平 45°、倾斜 30°」「开启（15°/秒）」。
+     */
+    case 'setRotation':
+      detail = (p.theta != null && p.phi != null)
+        ? t('crystal.t.actions.rotation', { theta: round1(p.theta), phi: round1(p.phi) })
+        : ''
+      break
+    case 'setAutoRotate':
+      detail = p.on
+        ? t('crystal.t.actions.autoOn', { speed: round1(p.speed != null ? p.speed : 12) })
+        : t('crystal.t.actions.autoOff')
       break
     case 'setCellDisplayMode':
       detail = p.mode ? tr(CELL_MODE_LABELS[p.mode] || p.mode) : ''

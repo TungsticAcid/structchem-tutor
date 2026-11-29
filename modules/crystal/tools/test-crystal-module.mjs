@@ -16,7 +16,7 @@ import { createComparePageAdapter } from '../adapters/compare-page-adapter.js'
 import { createCatalog } from '../../../packages/agent-core/core/catalog.js'
 import { registerCrystalSkills } from '../skills.js'
 import { readFileSync } from 'node:fs'
-import { validate, listActions, LAYER_PROPS } from '../actions.js'
+import { validate, listActions, LAYER_PROPS, describeAction } from '../actions.js'
 import { assertModuleContract } from '../../../packages/module-contract/index.js'
 // ★ 模块名要**对着 descriptor 断言**，而不是在测试里再抄一份字面量：
 //   抄一份的下场是"改名字要改两处"，而漏掉一处的表现是测试红得莫名其妙
@@ -60,9 +60,15 @@ function mkView(init = {}) {
     canvas: { toDataURL: () => 'data:image/png;base64,STUB' },
     getProps: () => ({ ...props, atomVisibility: { ...props.atomVisibility } }),
     setProps: (patch) => { calls.push(patch); Object.assign(props, patch) },
-    getViewState: () => ({ theta: 0.7854, phi: 0.9553, radius: 42 }),
+    getViewState: () => Object.assign({
+      theta: 0.7854, phi: 0.9553, radius: 42,
+      thetaDeg: 0, phiDeg: 0, autoRotate: false, autoRotateSpeed: 12,
+    }, props.__viewState || {}),
     setView: (d) => { calls.push({ setView: d }) },
     resetView: () => { calls.push({ resetView: true }) },
+    /** 任意角度 / 自动旋转（门面会把动作落到这两个方法上） */
+    setRotation: (angles, opts) => { calls.push({ setRotation: angles, opts }) },
+    setAutoRotate: (on, speed, opts) => { calls.push({ setAutoRotate: on, speed, opts }) },
     getContainer: () => container,
     /** 模拟"用户在页面上自己动了控件" */
     userChanges: (patch) => Object.assign(props, patch),
@@ -441,6 +447,8 @@ section('动作气泡：参数要说人话（不出现图层键名 / 原始 JSON
     resetLayers: {},
     setView: { direction: 'front' },
     resetView: {},
+    setRotation: { theta: 45, phi: 30 },
+    setAutoRotate: { on: true, speed: 15 },
     setCellDisplayMode: { mode: 'conventional' },
     setAtomVisibility: { element: 'Na', visible: true },
     setAppearance: { atomScale: 1.2 },
@@ -457,6 +465,105 @@ section('动作气泡：参数要说人话（不出现图层键名 / 原始 JSON
     }
   }
   check('★ 所有动作的文案都不含原始参数（键名/JSON/布尔值）', dirty.length === 0, dirty.slice(0, 3).join(' | '))
+}
+
+// ============================================================================
+section('任意角度旋转 / 自动旋转（校验 clamp、人话、快照、逐侧）')
+// ============================================================================
+/**
+ * ★ 2026-12：用户要"自动旋转 + AI 任意角度"。
+ *   这里守四件事，都是"不报错但会让人以为功能没做"的类型：
+ *     ① 越界角度必须**程序化**归一/夹紧（theta 725→5，phi 210→180，speed 100→60）；
+ *     ② 非数值/缺参数必须**拒绝**，不能悄悄按 0 处理；
+ *     ③ 动作气泡要说人话（水平 45°、倾斜 30° / 开启（15°/秒）），不能落回原始参数；
+ *     ④ 快照必须带 rotation / autoRotate，否则模型看不到自己设过的角度。
+ */
+{
+  const r1 = validate('setRotation', { theta: 725, phi: 210 })
+  check('setRotation：theta 归一到 [0,360)、phi 夹到 [0,180]',
+    !r1.err && Math.abs(r1.params.theta - 5) < 1e-9 && r1.params.phi === 180,
+    JSON.stringify(r1))
+  const rNeg = validate('setRotation', { theta: -45, phi: -10 })
+  check('setRotation：负角也归一/夹紧（-45→315，-10→0）',
+    !rNeg.err && rNeg.params.theta === 315 && rNeg.params.phi === 0, JSON.stringify(rNeg))
+  check('setRotation：缺 phi 被拒（不允许"只转一半"）',
+    !!validate('setRotation', { theta: 45 }).err)
+  check('setRotation：非数值被拒',
+    !!validate('setRotation', { theta: 'abc', phi: 30 }).err)
+
+  const a1 = validate('setAutoRotate', { on: true, speed: 100 })
+  check('setAutoRotate：speed 越界夹到 60', !a1.err && a1.params.speed === 60, JSON.stringify(a1))
+  const a2 = validate('setAutoRotate', { on: true, speed: 1 })
+  check('setAutoRotate：speed 越界夹到 2', !a2.err && a2.params.speed === 2, JSON.stringify(a2))
+  const a3 = validate('setAutoRotate', { on: false })
+  check('setAutoRotate：speed 可省略，只带 on', !a3.err && a3.params.on === false && a3.params.speed === undefined,
+    JSON.stringify(a3))
+  check('setAutoRotate：on 不是布尔值时拒绝',
+    !!validate('setAutoRotate', { on: 'yes' }).err)
+
+  const rotText = describeAction('setRotation', { theta: 45, phi: 30 })
+  check('setRotation 的人话是「转到指定角度（水平 45°、倾斜 30°）」',
+    /转到指定角度/.test(rotText) && /水平 45°/.test(rotText) && /倾斜 30°/.test(rotText)
+      && !/theta|phi|=/.test(rotText), rotText)
+  const autoText = describeAction('setAutoRotate', { on: true, speed: 15 })
+  check('setAutoRotate 的人话是「自动旋转（开启（15°/秒））」',
+    /自动旋转/.test(autoText) && /开启/.test(autoText) && /15°\/秒/.test(autoText)
+      && !/speed|=/.test(autoText), autoText)
+  check('setAutoRotate 关闭时说「关闭」',
+    /自动旋转/.test(describeAction('setAutoRotate', { on: false }))
+      && /关闭/.test(describeAction('setAutoRotate', { on: false })))
+
+  const view = mkView({
+    __viewState: { thetaDeg: 45, phiDeg: 30, autoRotate: true, autoRotateSpeed: 15 },
+  })
+  const F = createCrystalFacade({ view, catalog: CATALOG })
+  const rr = F.applyActions([{ action: 'setRotation', params: { theta: 45, phi: 30 } }])
+  check('setRotation 落到视图的专用方法（不是 setProps）',
+    rr.ok === true && view.calls.some((c) => c.setRotation && c.setRotation.theta === 45 && c.setRotation.phi === 30),
+    JSON.stringify(rr))
+  const ra = F.applyActions([{ action: 'setAutoRotate', params: { on: true, speed: 15 } }])
+  check('setAutoRotate 落到视图的专用方法并带 speed',
+    ra.ok === true && view.calls.some((c) => c.setAutoRotate === true && c.speed === 15),
+    JSON.stringify(ra))
+  const rrSide = F.applyActions([{ action: 'setRotation', params: { theta: 200, phi: 120, side: 'right' } }])
+  check('setRotation 的 side 传到视图 opts（对比页据此只转右侧）',
+    rrSide.ok === true && view.calls.some((c) => c.setRotation && c.opts && c.opts.side === 'right'),
+    JSON.stringify(view.calls.slice(-2)))
+
+  const snap = F.getSnapshot()
+  check('快照带 rotation（thetaDeg/phiDeg）',
+    snap.rotation && snap.rotation.thetaDeg === 45 && snap.rotation.phiDeg === 30,
+    JSON.stringify(snap.rotation))
+  check('快照带 autoRotate 与速度',
+    snap.autoRotate === true && snap.autoRotateSpeed === 15,
+    JSON.stringify({ autoRotate: snap.autoRotate, speed: snap.autoRotateSpeed }))
+
+  // 对比页：逐侧动作必须只落到指定一侧
+  const rotations = []
+  const autos = []
+  const fakeCompare = {
+    _leftCanvas: null,
+    getViewProps: () => ({ crystalId: 'naCl', sides: {} }),
+    applyIntent: () => {},
+    applySideProps: () => {},
+    applyRotation: (side, angles) => { rotations.push({ side, angles }); return true },
+    applyAutoRotate: (side, on, speed) => { autos.push({ side, on, speed }); return true },
+    openCompareWith: () => {},
+  }
+  const cad = createComparePageAdapter(fakeCompare)
+  cad.setRotation({ theta: 200, phi: 120 }, { side: 'right' })
+  check('对比页 setRotation(side:right) 只调用右侧',
+    rotations.length === 1 && rotations[0].side === 'right'
+      && rotations[0].angles.theta === 200 && rotations[0].angles.phi === 120,
+    JSON.stringify(rotations))
+  cad.setAutoRotate(true, 15, { side: 'left' })
+  check('对比页 setAutoRotate(side:left) 只调用左侧',
+    autos.length === 1 && autos[0].side === 'left' && autos[0].on === true && autos[0].speed === 15,
+    JSON.stringify(autos))
+  rotations.length = 0
+  cad.setRotation({ theta: 45, phi: 30 })
+  check('对比页 setRotation 不带 side 时默认 both', rotations.length === 1 && rotations[0].side === 'both',
+    JSON.stringify(rotations))
 }
 
 // ============================================================================

@@ -28,7 +28,8 @@ const LAYER_LABELS = {
   bonds: '化学键',
   axes: '坐标轴',
   auxiliaryBody: '体对角线',
-  auxiliaryFace: '面对角线'
+  auxiliaryFace: '面对角线',
+  autoRotate: '自动旋转'
 }
 
 /**
@@ -97,7 +98,9 @@ export class LayerControl extends BaseComponent {
     //   滑块回落到 min 显示成「0.30」、滑柄贴最左，拖动一次或切一次显示模型才自愈成
     //   真实的「1.00」。默认值要与 viewer.js `_state` 的一致（1.0 / 0.0）。
     atomScale: { type: Number, value: 1.0 },
-    opacity: { type: Number, value: 0.0 }
+    opacity: { type: Number, value: 0.0 },
+    /** 自动旋转：默认关闭；与查看页/对比页的 AI 动作共享同一状态 */
+    autoRotate: { type: Boolean, value: false }
   }
 
   static data = {
@@ -120,6 +123,9 @@ export class LayerControl extends BaseComponent {
         this.triggerEvent('partialatomschange', { value: checked })
       } else if (layer === 'auxAbove') {
         this.triggerEvent('auxiliaryabovetoggle', { value: checked })
+      } else if (layer === 'autoRotate') {
+        // ★ 独立事件：它不是图层（不改 showXxx），而是视角/动画状态
+        this.triggerEvent('autorotatetoggle', { value: checked })
       } else {
         this.triggerEvent('layerchange', { layer, value: checked })
       }
@@ -395,6 +401,13 @@ ${LAYER_CONTROL_BASE_CSS}
         ${equivalentHtml}
 
         <div class="control-section">${clipHtml}</div>
+
+        <!-- ★ 视角：自动旋转（默认关闭）。放在外观之前，学生一眼能找到"让它转" -->
+        <div class="control-section">
+          <span class="section-title">视角</span>
+          ${this._toggleRow(LAYER_LABELS.autoRotate, 'autoRotate', p.autoRotate, '#7E57C2')}
+          <div class="control-hint">打开后晶体缓慢自转，方便从各方向观察；手动拖动会自动关闭。</div>
+        </div>
 
         ${appearanceHtml}
       </div>

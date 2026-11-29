@@ -93,6 +93,7 @@ export const zh = {
   'pages.compare.toHorizontal': '▮横屏',
   'pages.compare.syncOn': '🔗联动',
   'pages.compare.syncOff': '🔓独立',
+  'pages.compare.autoRotate': '自动旋转',
   'pages.compare.settings': '⚙设置',
   'pages.compare.settingsCollapse': '⚙收起',
   /**
@@ -163,6 +164,7 @@ export const en = {
   'pages.compare.toHorizontal': '▮ Landscape',
   'pages.compare.syncOn': '🔗 Linked',
   'pages.compare.syncOff': '🔓 Independent',
+  'pages.compare.autoRotate': 'Auto-rotate',
   'pages.compare.settings': '⚙ Settings',
   'pages.compare.settingsCollapse': '⚙ Collapse',
   'pages.compare.pickLeft': 'Choose the left crystal',

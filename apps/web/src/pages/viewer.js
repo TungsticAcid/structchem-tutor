@@ -128,6 +128,8 @@ export class ViewerPage {
       showHydrogenBonds: true, showLatticePoints: false,
       crystalMeta: null, popupVisible: false, popupData: null,
       isOrthogonalCell: true, equivalentSettings: [], equivalentIndex: 0,
+      /** 自动旋转（默认关闭）：与 AI 的 setAutoRotate 动作共享同一个状态 */
+      autoRotate: false, autoRotateSpeed: 12,
       /** 需要高亮的元素（null = 无）。由智能体的 highlightAtoms 动作设置，见 applyIntent */
       highlightElements: null
     }
@@ -166,7 +168,7 @@ export class ViewerPage {
           voidTap: (e) => this._onVoidTap(e.detail),
           latticePointTap: (e) => this._onLatticePointTap(e.detail),
           loaded: () => {},
-          viewstatechange: () => {}
+          viewstatechange: (e) => this._onViewStateChange(e.detail)
         }
       })
       this._canvasComponent.mount()
@@ -629,7 +631,8 @@ export class ViewerPage {
         partialatomschange: (e) => this._onPartialAtomsChange(e.detail),
         equivalentsettingchange: (e) => this._onEquivalentChange(e.detail),
         celldisplaymodechange: (e) => this._onCellDisplayModeChange(e.detail),
-        appearancechange: (e) => this._onAppearanceChange(e.detail)
+        appearancechange: (e) => this._onAppearanceChange(e.detail),
+        autorotatetoggle: (e) => this._onAutoRotateToggle(e.detail)
       }
     })
     this._layerControl.mount(panel)
@@ -654,7 +657,9 @@ export class ViewerPage {
       equivalentSettings: s.equivalentSettings, equivalentIndex: s.equivalentIndex,
       // 外观滑块（控制面板的"外观"区）。★ 必须传——不传则 setProps 会把滑块拉回 undefined，
       //   表现为"拖完一动就弹回原位"。
-      atomScale: s.atomScale, opacity: s.opacity
+      atomScale: s.atomScale, opacity: s.opacity,
+      // ★ 自动旋转开关：AI 的 setAutoRotate 与用户点开关都改这一个字段
+      autoRotate: s.autoRotate
     }
   }
 
@@ -724,6 +729,42 @@ export class ViewerPage {
         range.style.setProperty('--fill', ((v - min) / (max - min) * 100) + '%')
       }
     }
+  }
+
+  /**
+   * 自动旋转开关（用户点面板 / AI 的 setAutoRotate 都走这里）。
+   * ★ 状态只存 `_state.autoRotate` 一处，画布与面板开关都从它派生 ——
+   *   这样"AI 打开了、界面却显示关"的漂移不会发生。
+   */
+  _onAutoRotateToggle({ value, speed }) {
+    this.setAutoRotate(value, speed)
+  }
+
+  /** 页面公开方法：给适配器（AI 动作）调用，与用户点开关同一条通路 */
+  setAutoRotate(on, speed) {
+    const s = this._state
+    if (speed != null && Number.isFinite(Number(speed))) s.autoRotateSpeed = Number(speed)
+    s.autoRotate = !!on
+    const c = this._canvasComponent
+    if (c && typeof c.setAutoRotate === 'function') c.setAutoRotate(s.autoRotate, s.autoRotateSpeed)
+    this._updateLayerControl()
+  }
+
+  /** 页面公开方法：AI 的 setRotation 落到画布（角度由画布保管） */
+  setRotation(angles) {
+    const c = this._canvasComponent
+    if (c && typeof c.setRotation === 'function') c.setRotation(angles)
+  }
+
+  /**
+   * 画布派发的视角变化。★ 用户拖拽时画布会**自动关掉自动旋转**，
+   * 这里必须把面板开关同步过来，否则会出现"画面已经不转了、开关还亮着"。
+   */
+  _onViewStateChange(vs) {
+    if (!vs || typeof vs.autoRotate !== 'boolean') return
+    if (vs.autoRotate === this._state.autoRotate) return
+    this._state.autoRotate = vs.autoRotate
+    this._updateLayerControl()
   }
 
   _onAtomVisibilityChange({ element, value }) {
@@ -809,6 +850,8 @@ export class ViewerPage {
         preset.viewState = {
           theta: vs.theta, phi: vs.phi,
           crystalQuat: vs.crystalQuat || { x: 0, y: 0, z: 0, w: 1 },
+          // ★ 把"当前转到哪个角度"也带进对比页；自动旋转刻意不继承（默认关闭）
+          thetaDeg: vs.thetaDeg, phiDeg: vs.phiDeg,
         }
       }
     }
@@ -888,6 +931,12 @@ export class ViewerPage {
         // 视角不属 _state（它归 ViewerCanvas 保管），故直通画布
         if (it.reset) this._canvasComponent?.resetView()
         else if (it.direction) this._canvasComponent?.setView(it.direction)
+        return
+      case 'autoRotate':
+        this.setAutoRotate(!!it.on, it.speed)
+        return
+      case 'rotation':
+        this.setRotation({ theta: it.theta, phi: it.phi })
         return
       default:
         console.warn('[viewer] 未知 intent：', it.kind)

@@ -153,6 +153,13 @@ function createLazyView() {
     setProps: (p, opts) => requireAdapter().setProps(p, opts),
     setView: (d) => requireAdapter().setView(d),
     resetView: () => requireAdapter().resetView(),
+    /**
+     * ★ 任意角度 / 自动旋转（2026-12）：同样必须加进代理接口面。
+     *   漏一个不会报错，只会让对应动作永远"不被支持"——本轮实测正是
+     *   「当前视图不支持自动旋转（缺 setAutoRotate）」。side 透传给对比页。
+     */
+    setRotation: (angles, opts) => requireAdapter().setRotation(angles, opts),
+    setAutoRotate: (on, speed, opts) => requireAdapter().setAutoRotate(on, speed, opts),
     getViewState: () => {
       const a = getCrystalAdapter()
       return a ? a.getViewState() : null
