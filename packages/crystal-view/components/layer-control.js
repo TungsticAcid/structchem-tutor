@@ -406,7 +406,6 @@ ${LAYER_CONTROL_BASE_CSS}
         <div class="control-section">
           <span class="section-title">视角</span>
           ${this._toggleRow(LAYER_LABELS.autoRotate, 'autoRotate', p.autoRotate, '#7E57C2')}
-          <div class="control-hint">打开后晶体缓慢自转，方便从各方向观察；手动拖动会自动关闭。</div>
         </div>
 
         ${appearanceHtml}

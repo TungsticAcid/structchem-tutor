@@ -546,8 +546,6 @@ export const text = {
   // ---------------------------------------------------------------------
   '自动旋转': 'Auto-rotate',
   '视角': 'View',
-  '打开后晶体缓慢自转，方便从各方向观察；手动拖动会自动关闭。':
-    'When on, the crystal turns slowly so it can be observed from all sides; dragging it by hand switches this off.',
 }
 
 registerDict('crystal-h5', { zh, en, text })

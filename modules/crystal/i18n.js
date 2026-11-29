@@ -362,8 +362,6 @@ export const text = Object.assign({
     'The compare page does not support arbitrary-angle rotation yet (applyRotation is missing)',
   '对比页暂不支持自动旋转（缺 applyAutoRotate）':
     'The compare page does not support auto-rotate yet (applyAutoRotate is missing)',
-  '打开后晶体缓慢自转，方便从各方向观察；手动拖动会自动关闭。':
-    'When on, the crystal turns slowly so it can be observed from all sides; dragging it by hand switches this off.',
   '想让学生从任何角度看，可用 setRotation 指定角度或 setAutoRotate 让它慢慢转；默认关闭，讲完请关掉。':
     'To let the student look from any angle, use setRotation with explicit angles or setAutoRotate to let it turn slowly; it is off by default, so switch it off when you are done.',
 }, textGen)
