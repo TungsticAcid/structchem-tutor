@@ -59,6 +59,17 @@ export const zh = {
   //   面板的回退实现是"就地填占位符"，于是它输出 `label（k=v）` ——
   //   与改造前的字符串拼接**逐字节相同**（老宿主的行为不变）。
   '（{kv}）': '（{kv}）',
+  // ---- 导航动作的人话（见 panel.js 的 describeNavigateTo）----
+  // ★ 学生不该在气泡里看到 target= / crystalId=；这里每个 target 给一句人话。
+  '回到 {name} 查看页': '回到 {name} 查看页',
+  '回到晶体查看页': '回到晶体查看页',
+  '并排对比 {a} 与 {b}': '并排对比 {a} 与 {b}',
+  '并排对比两块晶体': '并排对比两块晶体',
+  '回到门户': '回到门户',
+  '回到原子轨道': '回到原子轨道',
+  '回到点群观鉴': '回到点群观鉴',
+  '回到晶体库': '回到晶体库',
+  '切换页面': '切换页面',
   // ---- 宿主没给就由面板自己兜底的文案（给了 cfg.title / cfg.placeholder 时不走这里）----
   '教学智能体': '教学智能体',
   '教学智能体（可拖动）': '教学智能体（可拖动）',
@@ -199,6 +210,16 @@ export const zh = {
 export const en = {
   // ---- 动作气泡里"标签 + 参数"的那个括号（英文用半角、前面留一个空格）----
   '（{kv}）': ' ({kv})',
+  // ---- 导航动作的人话（见 panel.js 的 describeNavigateTo）----
+  '回到 {name} 查看页': 'Back to the {name} viewer',
+  '回到晶体查看页': 'Back to the crystal viewer',
+  '并排对比 {a} 与 {b}': 'Compare {a} and {b} side by side',
+  '并排对比两块晶体': 'Compare the two crystals side by side',
+  '回到门户': 'Back to the portal',
+  '回到原子轨道': 'Back to the atomic orbitals',
+  '回到点群观鉴': 'Back to point groups',
+  '回到晶体库': 'Back to the crystal library',
+  '切换页面': 'Switch page',
   // ---- 面板自己兜底的文案 ----
   '教学智能体': 'Teaching Agent',
   '教学智能体（可拖动）': 'Teaching agent (draggable)',

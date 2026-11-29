@@ -444,9 +444,13 @@ export const zh = {
   'agent.tool.applySceneActions.group': '这一步要一起执行的多个动作（与 action 二选一）',
   'agent.tool.navigateTo.desc':
     '把学生带到指定的页面或晶体。当学生要看的对象不在当前页面时用它——'
-    + '例如在首页问某个晶体、或需要跳到对比页。id 必须来自模块的 id 清单（工具会校验）。',
+    + '例如在首页问某个晶体、或需要跳到对比页。id 必须来自模块的 id 清单（工具会校验）。'
+    + '★ 它也可以作为演示的一步（写进 applySceneActions 的 actions 组）：宿主会先换页，'
+    + '再把同组其余动作落到新页面上；与「重置图层」合成一步即可「回到某晶体查看页并恢复干净画面」。',
   'agent.tool.navigateTo.target': '目标页面（取值由模块声明）',
   'agent.tool.navigateTo.homeLabel': '回门户',
+  'agent.tool.navigateTo.actionCrossModule':
+    '演示动作不能跨模块导航（目标属于 {owner}）：请单独调用 navigateTo，或只导航到本模块的页面',
   'agent.tool.playDemo.desc':
     '播放一段**预置的标准演示**（零 token）。它会像 applySceneActions 那样排成'
     + '分镜队列、每步停下等你点「下一步」。适用于那几个最核心的教学过程；'
@@ -892,9 +896,14 @@ export const en = {
     'Take the student to a given page or crystal. Use it when what the student wants to see is '
     + 'not on the current page — for example asking about a crystal on the home page, or '
     + 'needing to jump to the comparison page. Any id must come from the id list of the module '
-    + '(the tool validates it).',
+    + '(the tool validates it). ★ It can also be one step of a demonstration (inside the '
+    + 'actions group of applySceneActions): the host switches page first, then applies the '
+    + 'rest of the group on the new page, so "go back to a crystal viewer and reset layers" '
+    + 'is a single teaching step.',
   'agent.tool.navigateTo.target': 'target page (the allowed values are declared by the module)',
   'agent.tool.navigateTo.homeLabel': 'Back to the portal',
+  'agent.tool.navigateTo.actionCrossModule':
+    'A demonstration action cannot navigate across modules (target belongs to {owner}): call navigateTo separately, or only navigate within this module',
   'agent.tool.playDemo.desc':
     'Play a **built-in standard demonstration** (zero tokens). Like applySceneActions it turns '
     + 'into a storyboard queue and pauses at every step until the user clicks "Next step". It '

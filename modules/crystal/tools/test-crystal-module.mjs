@@ -30,6 +30,8 @@ import { elementColorItems } from '../settings-visual.js'
 // ★「裁剪 ⇒ 按 CPK 建模」的唯一裁决（建模 / 面板 / 对比页共用）。
 //   纯函数、零依赖，所以这里能直接 import 真身，不用抄一份期望值。
 import { resolveEffectiveModelType } from '../../../packages/crystal-view/lib/model-mode.js'
+// ★ 对比页「联动」时该抄哪些相机字段的纯规则（本轮用户报"旋转后两侧大小不一致"）
+import { linkedViewPatch, commonFrustumSize } from '../../../packages/crystal-view/lib/view-sync.js'
 
 let pass = 0
 let fail = 0
@@ -817,6 +819,40 @@ section('逐元素配色的周期表布局（位置表与元素表必须逐符�
   check('拟合路径记下了原视角（_captureHomeView 被调用）', /this\._captureHomeView\(/.test(vcCode))
   check('frustum 走共用式子 _applyFrustumFor（拟合与复位各一处）',
     (vcCode.match(/_applyFrustumFor\(/g) || []).length >= 2 && !/DEFAULT_RADIUS \* 1\.2/.test(vcCode))
+}
+
+// ============================================================================
+// 对比页「联动」= 姿态同步、缩放**只在滚轮/复位时**同步
+//
+// ★★ 2026-12-06（用户："对比模式两侧大小不一致，手动旋转后变糟"）：
+//   根因是旧实现把整份 viewState 抄给另一侧，而旋转事件里也带着 frustumSize
+//   ⇒ 旋转一次就改掉另一侧的缩放。这条守卫直接钉住**纯规则**：
+//     · rotate/pan/auto 的补丁里绝不能出现 frustumSize / radius；
+//     · zoom 的补丁必须带 frustumSize；
+//     · 两侧初始视景体统一取较大值（同一晶胞边长 ⇒ 同样像素长度）。
+// ============================================================================
+{
+  const state = {
+    theta: 0.7854, phi: 0.9553, radius: 20.9666, frustumSize: 23.2515,
+    panOffset: { x: 1, y: 2, z: 0 }, target: { x: 0, y: 0, z: 0 },
+    crystalQuat: { x: 0.1, y: 0.2, z: 0.3, w: 0.9 },
+    thetaDeg: 30, phiDeg: 15, autoRotate: false, autoRotateSpeed: 12,
+  }
+  const rot = linkedViewPatch(state, 'rotate')
+  check('★ 旋转联动只抄姿态：不带 frustumSize', rot && rot.frustumSize === undefined, JSON.stringify(rot))
+  check('★ 旋转联动只抄姿态：不带 radius（相机距离也不该被改写）', rot && rot.radius === undefined, JSON.stringify(rot))
+  check('旋转联动确实抄了晶体朝向与角度',
+    !!rot && rot.thetaDeg === 30 && !!rot.crystalQuat && !!rot.panOffset, JSON.stringify(rot))
+  const pan = linkedViewPatch(state, 'pan')
+  check('平移联动只抄姿态（同样不动缩放）', !!pan && pan.frustumSize === undefined && pan.radius === undefined)
+  const zoom = linkedViewPatch(state, 'zoom')
+  check('★ 滚轮缩放联动抄 frustumSize（两侧一起放大/缩小）',
+    !!zoom && zoom.frustumSize === 23.2515 && zoom.thetaDeg === undefined, JSON.stringify(zoom))
+  const reset = linkedViewPatch(state, 'reset')
+  check('双击复位/预置视角是整份同步（含缩放，两侧一起回去）',
+    !!reset && reset.frustumSize === 23.2515 && reset.radius === 20.9666)
+  check('★ 两侧初始视景体统一取较大值（同一缩放才可比）', commonFrustumSize(15.3593, 23.2515) === 23.2515)
+  check('两侧视景体本来就相同时不重复改动', commonFrustumSize(23.2515, 23.2515) === null)
 }
 
 // ============================================================================

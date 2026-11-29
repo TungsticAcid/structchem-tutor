@@ -23,7 +23,8 @@ import { redact } from '../core/llm-client.js'
 import { createShellTools } from '../app.js'
 import { createRenderer } from '../ui/renderer.js'
 import { el, clear } from '../ui/dom.js'
-import { createPanel } from '../ui/panel.js'
+import { createPanel, describeNavigateTo } from '../ui/panel.js'
+import { validateNavigationParams } from '../app.js'
 
 const HERE = new URL('.', import.meta.url)
 
@@ -1733,6 +1734,85 @@ section('panel：界面故障防护（rAF 合帧 / finish 掐帧 / 空正文诊�
       check('describeAction 接管的动作用它的文案', /表面模式/.test(s1), s1)
       check('★ describeAction 返回 null 时回退到「标签（k=v）」', /切换图层/.test(s2) && /layer=/.test(s2), s2)
       panel2.destroy()
+    }
+
+    // ---- ★★ 2026-12-06（用户截图：气泡 `navigateTo (target="crystal" crystalId="naCl")`）----
+    /**
+     * 这一组守三件事：
+     *   ① navigateTo 必须有**中文人话**（学生不该看到 target= / crystalId=）；
+     *   ② 任何气泡里都不得出现 `key="value"` 形态的参数；
+     *   ③ 组合动作里带 navigateTo 时，逐行描述也不能把参数原样吐出来。
+     * 用真实面板 + 真实 DOM 桩（不是看源码），因为"兜底拼串"就发生在渲染这一步。
+     */
+    {
+      const navText = describeNavigateTo({ target: 'crystal', crystalId: 'naCl' })
+      check('★ navigateTo 有中文描述（回到…查看页）', /回到/.test(navText) && /查看页/.test(navText), navText)
+      check('★ navigateTo 描述不含 target= / crystalId=', !/target=|crystalId=/.test(navText), navText)
+      const cmpText = describeNavigateTo({ target: 'compare', crystalId: 'naCl', otherCrystalId: 'fcc' })
+      check('navigateTo 到对比页说人话（并排对比…）', /并排对比/.test(cmpText) && !/crystalId=|otherCrystalId=/.test(cmpText), cmpText)
+
+      const dom4 = mkDom()
+      const panel4 = createPanel({
+        doc: dom4.document,
+        storageKey: 'test.panel.navigate-bubble',
+        title: 't', greeting: 'g',
+        actionLabels: { resetLayers: '重置图层' },
+        sequenceToolName: 'applySceneActions',
+        getShowReasoning: () => true,
+        storyboard: SB,
+        send: async () => ({ ok: true }),
+        // ★ 刻意**不注入** describeAction：走面板自己的兜底，证明宿主漏接时也不会印参数
+      })
+      panel4.init()
+      const navGroup = [{
+        speech: '回到 NaCl 查看页并重置图层',
+        actions: [
+          { action: 'navigateTo', params: { target: 'crystal', crystalId: 'naCl' } },
+          { action: 'resetLayers', params: {} },
+        ],
+      }]
+      panel4.addActionBubble('applySceneActions', navGroup, {
+        ok: true, demoId: 'd1',
+        perAction: [{ i: 0, action: 'navigateTo+resetLayers', ok: true, stepIndex: 0 }],
+      })
+      // 再画一条"未知动作 + 字符串参数"的兜底气泡：这条最容易把 k="v" 带回来
+      panel4.addActionBubble('someUnknownAction', { target: 'crystal', crystalId: 'naCl' }, { ok: true })
+      const bubbles4 = collect(panel4.nodes().msgBox, 'details').filter((d) => hasClass(d, 'agent-action'))
+      const walkText = (n) => {
+        const out = []
+        const walk = (x) => {
+          if (!x) return
+          if (x.textContent) out.push(String(x.textContent))
+          // innerHTML 里可能带 `<span class="…">`：先剥标签再判，否则 class="…" 会被误当成 k="v"
+          else if (x.innerHTML) out.push(String(x.innerHTML).replace(/<[^>]*>/g, ''))
+          for (const c of x.children || []) walk(c)
+        }
+        walk(n)
+        return out.join('\n')
+      }
+      const t4 = walkText(bubbles4[0])
+      const t5 = walkText(bubbles4[1])
+      const sub4 = bubbles4[0].querySelectorAll('.agent-act-sub-line').map((x) => x.textContent).join('\n')
+      check('★ 组合气泡里 navigateTo 说人话（回到…查看页）', /回到/.test(sub4) && /查看页/.test(sub4), sub4 || t4)
+      check('★ 任何气泡都不出现 key="value" 形态的参数', !/[A-Za-z_$][\w$]*\s*=\s*"/.test(t4 + '\n' + t5), t4 + '\n' + t5)
+      check('★ 未知动作的兜底也不把 target= / crystalId= 印出来', !/target=|crystalId=/.test(t5), t5)
+      panel4.destroy()
+    }
+
+    // ---- ★ navigateTo 作为演示动作：参数校验与工具/分镜共用一份规则 ----
+    {
+      const routes = [
+        { owner: 'crystal', target: 'crystal', params: { crystalId: { kind: 'id' } }, hash: (p) => '#/viewer/' + p.crystalId },
+        { owner: null, target: 'home', params: {}, hash: () => '#/' },
+      ]
+      const ids = (route) => (route.target === 'crystal' ? new Set(['naCl']) : null)
+      const okNav = validateNavigationParams({ target: 'crystal', crystalId: 'naCl' }, routes, ids)
+      check('navigateTo 动作参数被接受（可入分镜队列）',
+        !okNav.err && okNav.params.crystalId === 'naCl' && okNav.hash === '#/viewer/naCl', JSON.stringify(okNav))
+      const badNav = validateNavigationParams({ target: 'crystal', crystalId: '不存在' }, routes, ids)
+      check('navigateTo 动作仍拒绝编造的 id', !!badNav.err && /未知/.test(badNav.err), JSON.stringify(badNav))
+      const badTarget = validateNavigationParams({ target: '不存在' }, routes, ids)
+      check('navigateTo 动作仍拒绝未知 target', !!badTarget.err, JSON.stringify(badTarget))
     }
 
     // ---- ★ 演示气泡说人话；长对象/数组参数绝不贴 JSON ----

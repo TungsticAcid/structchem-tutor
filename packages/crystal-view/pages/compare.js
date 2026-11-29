@@ -4,6 +4,7 @@
  */
 import { ViewerCanvas } from '../components/viewer-canvas.js'
 import { getCrystalData } from '../lib/crystal-loader.js'
+import { linkedViewPatch, commonFrustumSize } from '../lib/view-sync.js'
 import { router } from '../adapters/router.js'
 import { globalData } from '../main.js'
 // ★ 相对路径而不是 `@i18n/index.js` 别名：本文件应能脱离统一壳单独加载。
@@ -393,22 +394,43 @@ export class ComparePage {
       this._rightCanvas?.applyViewState(rotationState)
       this._pendingViewState = null
     }
+    // ★ 两侧都落定后统一视景体：同一晶胞边长对应同样像素长度，才谈得上"并排可比"。
+    //   只在联动模式做；独立模式各自拟合自己的晶体（用户明确选择"独立"）。
+    if (this._canvasLoadedCount >= 2 && this._state.syncMode) this._unifyScale()
   }
 
   _onViewStateChange(source, viewState) {
     if (!this._state.syncMode || this._syncing) return
     this._syncing = true
-    if (source === 'left') this._rightCanvas?.applyViewState(viewState)
-    else this._leftCanvas?.applyViewState(viewState)
+    // ★ 与统一壳同一套规则：旋转/平移只抄姿态，滚轮缩放才抄视景体，
+    //   复位/预置视角才整份回设（见 lib/view-sync.js 的说明）。
+    const patch = linkedViewPatch(viewState, viewState && viewState.reason)
+    if (patch) {
+      if (source === 'left') this._rightCanvas?.applyViewState(patch)
+      else this._leftCanvas?.applyViewState(patch)
+    }
     this._syncing = false
   }
 
   _onResetView(source) {
     // 非联动模式下各自独立重置（已在 viewer-canvas 自行处理）
     if (!this._state.syncMode) return
-    // 联动模式下双击一侧时同步重置另一侧
-    if (source === 'left') this._rightCanvas?.resetView()
-    else this._leftCanvas?.resetView()
+    // ★ 联动模式：源画布已派发 reason:'reset' 的整份视角，另一侧跟随同步；
+    //   这里不能再调另一侧的 resetView()（它按**自己**晶体的拟合半径复位，
+    //   会把刚同步好的缩放覆盖成两边不同）。
+    void source
+  }
+
+  /** 把两侧缩放统一到同一视景体（联动模式专用；见 view-sync.js） */
+  _unifyScale() {
+    const l = this._leftCanvas && this._leftCanvas._state
+    const r = this._rightCanvas && this._rightCanvas._state
+    if (!l || !r) return
+    const common = commonFrustumSize(l._frustumSize, r._frustumSize)
+    if (common != null) {
+      this._leftCanvas.applyViewState({ frustumSize: common })
+      this._rightCanvas.applyViewState({ frustumSize: common })
+    }
   }
 
   _onToggleLayout() {

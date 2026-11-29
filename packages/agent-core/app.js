@@ -42,6 +42,77 @@ import { buildNodePrompt, listNodes, NODES, GRANT_CLASSES } from './nodes/constr
 import { assertModuleContract } from '../module-contract/index.js'
 
 /**
+ * 把各模块声明的路由拼成中枢的导航表（home 那条由中枢自己提供）。
+ *
+ * ★ 抽成模块级函数：`createShellTools`（生成工具 schema / 执行导航）与
+ *   `createAgentApp`（分镜校验 navigateTo 动作）必须看到**同一张表** ——
+ *   两处各拼一份，迟早出现"工具能跳、演示不能跳"的漂移。
+ *
+ * @param {Array} moduleList 活模块（含 facade.routes）
+ * @returns {Array} [{ owner, target, label, params, hash, validate?, note? }]
+ */
+export function buildRouteList(moduleList) {
+  const list = [{ owner: null, target: 'home', label: t('agent.tool.navigateTo.homeLabel'), params: {}, hash: () => '#/' }]
+  for (const m of moduleList || []) {
+    const rs = (m && m.facade && m.facade.routes) || []
+    for (const r of rs) if (r && r.target) list.push(Object.assign({ owner: m.id }, r))
+  }
+  return list
+}
+
+/**
+ * 校验并归一化 `navigateTo` 的参数（**工具与演示动作共用同一份规则**）。
+ *
+ * ★★ 2026-12-06（用户截图：演示第 8 步「回到 NaCl 查看页 + 重置图层」整组标红
+ *   「未执行」，气泡里还印着 `target="crystal" crystalId="naCl"`）：
+ *   真因是模型把 `navigateTo` 写进了 `applySceneActions` 的动作组，而它原先
+ *   只是中枢的**工具**、不在任何模块的动作词汇表里 —— `makeStep` 校验时
+ *   直接报「未知动作：navigateTo」，整组连执行都没执行（不是跨页校验失败）。
+ *   ⇒ 现在把导航提升为**中枢级的场景动作**：`applySceneActions` 的一步里
+ *     可以写 navigateTo（单独一步或与图层动作合成一步），由宿主先换页、
+ *     再把同组的其余动作落到新页面上。
+ *   ★ 参数规则只有这一份：工具 handler 与分镜校验都调它，避免"工具能过、
+ *     演示不能过"或反过来的两套判据。
+ *
+ * @param {Object} p 原始参数 { target, [route.params] }
+ * @param {Array} routes 模块声明的路由（含 home 那条）
+ * @param {Function} idsOfRoute (route) => Set|null
+ * @returns {{params:Object, route:Object, hash:string} | {err:string}}
+ */
+export function validateNavigationParams(p, routes, idsOfRoute) {
+  const list = routes || []
+  const target = (p && p.target) || ''
+  const route = list.find((r) => r && r.target === target)
+  if (!route) {
+    return {
+      err: t('agent.tool.navigateTo.unknownTarget', {
+        target: target || t('agent.tool.navigateTo.unknownTargetEmpty'),
+        list: [...new Set(list.map((r) => r && r.target).filter(Boolean))].join(' / '),
+      }),
+    }
+  }
+  const ids = typeof idsOfRoute === 'function' ? idsOfRoute(route) : null
+  const out = { target }
+  for (const [name, spec] of Object.entries(route.params || {})) {
+    const v = p && p[name]
+    if (!v) return { err: t('agent.tool.navigateTo.needParam', { target, name }) }
+    if (spec && spec.kind === 'id' && ids && !ids.has(v)) {
+      return { err: t('agent.tool.navigateTo.unknownId', { id: v }) }
+    }
+    out[name] = v
+  }
+  // 跨参数约束（如"两个对象不能相同"）由 route 自己表达——中枢不猜
+  if (typeof route.validate === 'function') {
+    const bad = route.validate(out)
+    if (bad) return { err: bad }
+  }
+  let hash = null
+  try { hash = typeof route.hash === 'function' ? route.hash(out) : null } catch (e) { hash = null }
+  if (!hash) return { err: t('agent.tool.navigateTo.incomplete', { target }) }
+  return { params: out, route, hash }
+}
+
+/**
  * 中枢提供的模块无关工具。
  *
  * @param {Object} ctx
@@ -80,11 +151,7 @@ export function createShellTools(ctx) {
    *   （动作 `applySceneActions` 相反——它**只作用于当前模块**，两者的边界不能混。）
    */
   const shellModules = typeof ctx.getModules === 'function' ? ctx.getModules() : []
-  const routeList = [{ owner: null, target: 'home', label: t('agent.tool.navigateTo.homeLabel'), params: {}, hash: () => '#/' }]
-  for (const m of shellModules) {
-    const rs = (m && m.facade && m.facade.routes) || []
-    for (const r of rs) if (r && r.target) routeList.push(Object.assign({ owner: m.id }, r))
-  }
+  const routeList = buildRouteList(shellModules)
   const routeTargets = [...new Set(routeList.map((r) => r.target))]
   const canNavigate = routeTargets.length > 0
   /** 派生给模型的参数 schema（各 route 声明的参数取并集） */
@@ -459,39 +526,18 @@ export function createShellTools(ctx) {
       if (typeof window === 'undefined' || !window.location) {
         return { error: t('agent.tool.navigateTo.noEnv') }
       }
-      // ★ 变量名刻意不叫 `t`：本文件顶部 import 的 `t()` 是 i18n 取值函数，
-      //   局部同名会把整段函数里的翻译调用变成"拿字符串当函数调"的运行时崩溃。
-      const target = (p && p.target) || ''
-      const route = routeList.find((r) => r.target === target)
-      if (!route) {
-        return {
-          error: t('agent.tool.navigateTo.unknownTarget', {
-            target: target || t('agent.tool.navigateTo.unknownTargetEmpty'),
-            list: routeTargets.join(' / '),
-          }),
-        }
+      /**
+       * ★ 校验统一走 `validateNavigationParams`（与分镜里的 navigateTo 动作同一份）。
+       *   id 的合法性由**模块**的 `listIds()` 校验（CLAUDE.md §一.2：数值一律程序算，
+       *   模型不得编造 id）。中枢不猜 id 空间。
+       */
+      const v = validateNavigationParams(p, routeList, idsOfRoute)
+      if (v.err) return { error: v.err }
+      window.location.hash = v.hash
+      return {
+        ok: true,
+        note: v.route.note || t('agent.tool.navigateTo.opened', { label: v.route.label || v.route.target }),
       }
-
-      // 参数校验：id 类用**该 route 所属模块**的 id 清单（模块的 id 空间只有它自己知道）
-      const ids = idsOfRoute(route)
-      for (const [name, spec] of Object.entries(route.params || {})) {
-        const v = p && p[name]
-        if (!v) return { error: t('agent.tool.navigateTo.needParam', { target, name }) }
-        if (spec && spec.kind === 'id' && ids && !ids.has(v)) {
-          return { error: t('agent.tool.navigateTo.unknownId', { id: v }) }
-        }
-      }
-      // 跨参数的约束（如"两个对象不能相同"）由 route 自己表达——中枢不猜
-      if (typeof route.validate === 'function') {
-        const bad = route.validate(p)
-        if (bad) return { error: bad }
-      }
-
-      let hash = null
-      try { hash = typeof route.hash === 'function' ? route.hash(p) : null } catch (e) { hash = null }
-      if (!hash) return { error: t('agent.tool.navigateTo.incomplete', { target }) }
-      window.location.hash = hash
-      return { ok: true, note: route.note || t('agent.tool.navigateTo.opened', { label: route.label || target }) }
     },
   }
 
@@ -621,6 +667,14 @@ export function createAgentApp(opts = {}) {
   // ---------------------------------------------------------------------------
   // 分镜引擎：回退靠快照，不靠反向执行（动作带副作用）
   // ---------------------------------------------------------------------------
+  /** 分镜里 `navigateTo` 动作要用到的路由表 / id 校验（与 shell 工具同一份） */
+  const sceneRoutes = () => buildRouteList([...modules.values()])
+  const sceneIdsOfRoute = (route) => {
+    const owner = modules.get(route.owner)
+    const f = owner && owner.facade
+    if (!f || typeof f.listIds !== 'function') return null
+    try { return new Set(f.listIds()) } catch (e) { return null }
+  }
   const storyboard = createStoryboard({
     vocabulary: {},                       // 由 setActiveModule 换成当前模块的词汇表
     /**
@@ -631,6 +685,23 @@ export function createAgentApp(opts = {}) {
      *   另一个模块**上。现在步骤自带 module（见 storyboard.js 的 toStep/applySequence）。
      */
     validate: (name, params, moduleId) => {
+      /**
+       * ★★ 2026-12-06：`navigateTo` 现在也是**可入队的场景动作**（见
+       *   validateNavigationParams 的说明）。校验放在模块之前：它不属于任何
+       *   模块的动作词汇表，但确实是"演示的一步"。
+       *   ★ 只允许**当前模块自己的路由**（含 home）：一步跨到别的模块再执行
+       *     本模块的图层动作，语义上说不通，也会让"绑定到下发布模块"的步骤落错页。
+       */
+      if (name === 'navigateTo') {
+        const v = validateNavigationParams(params, sceneRoutes(), sceneIdsOfRoute)
+        if (v.err) return { err: v.err }
+        const owner = v.route.owner
+        const cur = moduleId || sceneModuleId()
+        if (owner && cur && owner !== cur) {
+          return { err: t('agent.tool.navigateTo.actionCrossModule', { owner, target: v.route.target }) }
+        }
+        return { params: v.params }
+      }
       const m = modules.get(moduleId || sceneModuleId())
       if (!m || !m.validate) return { err: t('agent.storyboard.unsupportedAction', { name }) }
       return m.validate(name, params)
@@ -657,6 +728,14 @@ export function createAgentApp(opts = {}) {
       const acts = (step && Array.isArray(step.actions) && step.actions.length)
         ? step.actions
         : [{ action: name, params }]
+      /**
+       * ★★ 2026-12-06：一步里可以带 `navigateTo`（见 validateNavigationParams）。
+       *   它是**中枢级**动作：由宿主在 `ensureModuleReady` 里先换页并等目标页挂上，
+       *   其余动作再由模块落到新页面上。这里把它从交给 facade 的动作里摘掉——
+       *   模块的动作词汇表里没有它（也不该有：换页不是晶体的知识）。
+       */
+      const navActs = acts.filter((a) => a && a.action === 'navigateTo')
+      const restActs = navActs.length ? acts.filter((a) => !(a && a.action === 'navigateTo')) : acts
       /**
        * ★★ 2026-11-27（用户："在晶体库问对比，没有跳转"）：
        *   原先只有组里出现 `loadCrystal` 才叫宿主把页面叫起来。而 `openCompareView`、
@@ -685,7 +764,10 @@ export function createAgentApp(opts = {}) {
         }
         m = modules.get(targetId) || m
       }
-      const r = m.facade.applyActions(acts)
+      // 整步只有导航：页面已就绪（ensureModuleReady 成功）即是执行成功，
+      // 没有要交给模块的动作。★ 不能把 navigateTo 交给 facade —— 它会报未知动作。
+      if (!restActs.length) return { ok: true }
+      const r = m.facade.applyActions(restActs)
       return r.ok ? { ok: true } : { ok: false, error: (r.failed[0] || {}).error || t('agent.sb.execFailed') }
     },
     capture: () => {

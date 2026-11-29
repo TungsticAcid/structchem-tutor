@@ -36,7 +36,7 @@ import { createDocScroll } from './shell/doc-scroll.js'
 import { createAgentApp } from '@core/app.js'
 import { createCatalog } from '@core/core/catalog.js'
 import * as LLMClient from '@core/core/llm-client.js'
-import { createPanel } from '@core/ui/panel.js'
+import { createPanel, describeNavigateTo } from '@core/ui/panel.js'
 import { createSettingsStore } from '@ui-kit/settings-store.js'
 import { createSettingsPopup, DEFAULT_SCHEMA, DEFAULT_GROUPS } from '@ui-kit/settings-popup.js'
 import { initTheme, setTheme, getTheme, resolvedTheme, onThemeChange } from '@ui-kit/theme.js'
@@ -931,6 +931,15 @@ async function ensureModuleReady(id, hint) {
   const findAct = (n) => acts.find((a) => a && (a.action === n || a.name === n))
   const load = findAct('loadCrystal')
   const cmp = findAct('openCompareView')
+  /**
+   * ★★ 2026-12-06（用户截图：演示第 8 步「回到 NaCl 查看页 + 重置图层」整组「未执行」）：
+   *   `navigateTo` 现在是**中枢级的演示动作**（见 app.js 的 validateNavigationParams）。
+   *   宿主负责在动作真正执行前把页面换过去：这里从模块声明的 routes 算出目标 hash，
+   *   后面的 ready()/router.replace 会等目标页（查看页/对比页）真正挂上。
+   *   ★ 若宿主不认这一步，`facade.applyActions` 只会拿到同组其余动作、落在旧页面上，
+   *     "回到查看页"就变成一句空话。
+   */
+  const nav = findAct('navigateTo')
 
   /**
    * ★★ 2026-12-04（用户："演示跨到对比页后，第 1 步的逐侧动作全丢了"）：
@@ -989,7 +998,29 @@ async function ensureModuleReady(id, hint) {
    *   · 其它视图动作     → 最近看过的晶体（没有则无法受理）
    */
   let route = ''
-  if (id === 'crystal') {
+  /**
+   * ★ 导航动作优先：`navigateTo` 的目标就是这一步的页面，不该再按"最近看过的晶体"猜。
+   *   目标 hash 由模块自己声明的 routes 生成（宿主不抄路由形状）。
+   *   `home` 由中枢的 routeList 提供 —— 晶体模块的 routes 里没有它。
+   */
+  if (nav) {
+    const p = nav.params || {}
+    if (p.target === 'home') {
+      if (dead()) return false
+      if (router.currentPath !== '/') router.replace('/')
+      const th = Date.now()
+      while (router.currentPath !== '/') {
+        if (Date.now() - th > 8000) return false
+        await new Promise((r) => { setTimeout(r, 120) })
+        if (dead()) return false
+      }
+      return true
+    }
+    const r = ((mod.facade && mod.facade.routes) || []).find((x) => x && x.target === p.target)
+    if (r && typeof r.hash === 'function') {
+      try { route = r.hash(p) } catch (e) { route = '' }
+    }
+  } else if (id === 'crystal') {
     const holdsView = () => !!getCrystalAdapter()
     const onViewer = () => router.currentPath.startsWith('/viewer/')
     if (cmp) {
@@ -1058,6 +1089,23 @@ async function ensureModuleReady(id, hint) {
       return true
     }
     return !(mod.facade && typeof mod.facade.canApplyActions === 'function') || !!mod.facade.canApplyActions()
+  }
+  /**
+   * ★ `navigateTo` 作为演示动作时，目标页可能不是晶体（轨道/对称性/主页）。
+   *   晶体的查看页/对比页走下面的 ready()（要核对适配器种类）；其它模块只认
+   *   "路由真的落到了目标路径"，并由路由回调去装配模块。
+   */
+  if (nav && id !== 'crystal') {
+    if (!routePath) return false
+    if (dead()) return false
+    if (router.currentPath !== routePath) router.replace(routePath)
+    const tn = Date.now()
+    while (router.currentPath !== routePath) {
+      if (Date.now() - tn > 8000) return false
+      await new Promise((r) => { setTimeout(r, 120) })
+      if (dead()) return false
+    }
+    return true
   }
   if (!route) {
     // 没有可推导的目标页：能就地执行就算就绪，否则如实返回"办不到"（让模型去用 navigateTo）
@@ -1484,6 +1532,23 @@ panel = createPanel({
    *   也不编一句可能不准的人话（诊断信息失真比不漂亮更糟）。
    */
   describeAction: (name, params) => {
+    /**
+     * ★★ 2026-12-06（用户截图：气泡里是 `navigateTo (target="crystal" crystalId="naCl")`）：
+     *   `navigateTo` 是**中枢工具**、不在任何模块的 `actionLabels` 里，于是它落到面板
+     *   兜底那条「标签（k=v）」上，学生直接看到参数名。这里由宿主接管：它同时知道
+     *   晶体目录（`naCl` → 「NaCl(岩盐)型」）与路由语义，能说成人话。
+     *   ★ 面板自己也有一份无目录时的兜底（见 panel.js 的 describeNavigateTo），
+     *     两处共用同一个函数，措辞不会漂移。
+     */
+    if (name === 'navigateTo') {
+      return describeNavigateTo(params, {
+        t,
+        nameOf: (id) => {
+          const c = CATALOG.find((x) => x.id === id)
+          return c ? t(c.name) : ''
+        },
+      })
+    }
     const pick = (m, key) => {
       try {
         const v = m && m[key]

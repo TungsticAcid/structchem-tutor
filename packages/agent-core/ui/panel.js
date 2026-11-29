@@ -36,6 +36,60 @@ import { createRenderer } from './renderer.js'
 /** 抽屉开合过渡时长（毫秒）。重绘延时要略大于它 */
 const LAYOUT_TRANSITION_MS = 240
 
+/** 没有注入 `t` 时的占位符回退（与面板内部的 fillVars 同语义） */
+function fillVarsLite(s, vars) {
+  const str = String(s == null ? '' : s)
+  if (!vars) return str
+  return str.replace(/\{(\w+)\}/g, (m, k) => (vars[k] === undefined ? m : String(vars[k])))
+}
+
+/**
+ * `navigateTo` → 人话（动作气泡用）。
+ *
+ * ★★ 2026-12-06（用户截图：`navigateTo (target="crystal" crystalId="naCl")`）：
+ *   `navigateTo` 不在任何模块的动作词汇表里，`describeAction` 原先没有覆盖它，
+ *   面板兜底就把参数按 `k=v` 原样拼出来 —— 学生看到的是 `target=`、`crystalId=`。
+ *   这里按 target 给出学生能读的句子；宿主可以再注入 `nameOf` 把 id 换成人名
+ *   （`naCl` → 「NaCl(岩盐)型」）。
+ *
+ * ★ 为什么放在面板而不是只写在宿主：面板是被多个宿主复用的组件，任何宿主
+ *   都可能收到 `navigateTo` 的动作气泡；只修 apps/web 等于"换个壳又复现"。
+ *
+ * @param {Object} args 动作参数（target / crystalId / otherCrystalId …）
+ * @param {Object} [opts]
+ * @param {Function} [opts.t]      取词函数（缺省就地填占位符）
+ * @param {Function} [opts.nameOf] (id) => 显示名；缺省用 id 本身
+ * @returns {string}
+ */
+export function describeNavigateTo(args, opts = {}) {
+  const T = typeof opts.t === 'function' ? opts.t : fillVarsLite
+  const p = (args && typeof args === 'object') ? args : {}
+  const nameOf = (id) => {
+    if (!id) return ''
+    try {
+      const v = typeof opts.nameOf === 'function' ? opts.nameOf(id) : id
+      return v || String(id)
+    } catch (e) { return String(id) }
+  }
+  const target = String(p.target || '')
+  if (target === 'crystal') {
+    const name = nameOf(p.crystalId)
+    return name ? T('回到 {name} 查看页', { name }) : T('回到晶体查看页')
+  }
+  if (target === 'compare') {
+    const a = nameOf(p.crystalId || p.a)
+    const b = nameOf(p.otherCrystalId || p.b)
+    if (a && b) return T('并排对比 {a} 与 {b}', { a, b })
+    return T('并排对比两块晶体')
+  }
+  if (target === 'home') return T('回到门户')
+  if (target === 'orbit') return T('回到原子轨道')
+  if (target === 'symmetry') return T('回到点群观鉴')
+  if (target === 'library') return T('回到晶体库')
+  // 未知 target：宁可说"切换页面"，也绝不把 target 原样印出来
+  return T('切换页面')
+}
+
 /**
  * 创建面板。
  *
@@ -2075,6 +2129,12 @@ let lastDemoId = null
       const custom = cfg.describeAction(name, args)
       if (custom) return custom
     }
+    /**
+     * ★★ 2026-12-06：`navigateTo` 的兜底人话放在面板自己这里。
+     *   宿主没接管（或换了一个不认识它的模块）时，气泡也不会退化成
+     *   `navigateTo (target="crystal" crystalId="naCl")`。
+     */
+    if (name === 'navigateTo') return describeNavigateTo(args, { t: T })
     // ★ 标签要**单独过一遍 T**：`T()` 在查不到键时会回退到"中文原文 → 译文"表，
     //   而动作标签正是"原文即键"的那类（登记在各模块的 text 表里）。
     //   不过这一遍的话，英文模式下会得到 `显示/隐藏对称元素（key="C2#1"）` 这种半中半英。
@@ -2091,6 +2151,15 @@ let lastDemoId = null
     if (Array.isArray(args)) return label + T('（参数从略）')   // 数组永远不是"一句话的参数"
     const keys = Object.keys(args)
     if (!keys.length) return label
+    /**
+     * ★★ 2026-12-06：**导航参数一律不露**。
+     *   `target` / `crystalId` / `otherCrystalId` 是 navigateTo 的内部键名，
+     *   学生读到它们只会困惑（用户截图里正是 `target="crystal" crystalId="naCl"`）。
+     *   已知的 navigateTo 走前面的人话分支；这条兜底保证**未知动作恰好带了这些键**时
+     *   也不会把它们印出来。其它扁平基元（`layer=atoms`）仍保留可诊断价值。
+     */
+    const NAV_KEYS = ['target', 'crystalId', 'otherCrystalId']
+    if (keys.some((k) => NAV_KEYS.includes(k))) return label + T('（参数从略）')
     const bulky = keys.some((k) => {
       const v = args[k]
       return v !== null && typeof v === 'object'
@@ -2106,7 +2175,15 @@ let lastDemoId = null
 
   /** 参数值的短写法（只用于**扁平基元**；对象/数组在 describeAction 里就被挡掉了） */
   function shortParamValue(v) {
-    if (typeof v === 'string') return JSON.stringify(v)
+    /**
+     * ★★ 2026-12-06（用户截图：`navigateTo (target="crystal" crystalId="naCl")`）：
+     *   **字符串参数一律不戴引号**。气泡里出现 `key="value"` 是这一轮明确禁止的形态：
+     *   它一眼就是"代码参数"，学生读不懂。这里保留"扁平基元可诊断"的老行为
+     *   （`layer=atoms`、`visible=false` 这类），但不再生成 JSON 引号形态。
+     *   ★ 更好的做法当然是给每个动作写人话（见各模块的 describeAction）；
+     *     这一条是**兜底**，只负责不再复现那个具体症状。
+     */
+    if (typeof v === 'string') return v
     if (v === undefined) return 'undefined'
     try { return JSON.stringify(v) } catch (e) { return String(v) }
   }

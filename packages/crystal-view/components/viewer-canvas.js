@@ -1004,7 +1004,11 @@ export class ViewerCanvas {
       s.crystalRoot.quaternion.copy(qRoll.multiply(s.crystalRoot.quaternion)).normalize()
       updateWorldClipPlanes(s.atomsGroup, s.crystalRoot, THREE)
     }
-    this._notifyViewChange()
+    // ★ reason 让对比页能"旋转只同步姿态、缩放才同步视景体"（见 _notifyViewChange）
+    const reason = result.type === 'zoom' ? 'zoom'
+      : result.type === 'pan' ? 'pan'
+        : result.type === 'rotate' ? 'rotate' : 'view'
+    this._notifyViewChange(reason)
   }
 
   // ==================== 鼠标交互 ====================
@@ -1063,7 +1067,8 @@ export class ViewerCanvas {
     //   **每秒只更新一帧**，表现为"旋转一顿一顿"。那个兜底"保险"恰好把它
     //   掩盖成"卡"而不是"停"，所以从现象上很难联想到是"漏了一次 invalidate"。
     this.invalidate()
-    this._notifyViewChange()
+    // ★ 左键=旋转、右键=平移；reason 让对比页只同步姿态（绝不改缩放）
+    this._notifyViewChange(ms.button === 2 ? 'pan' : 'rotate')
   }
 
   _onMouseUp(e) {
@@ -1123,7 +1128,8 @@ export class ViewerCanvas {
       s.camera.updateProjectionMatrix()
     }
     this._updateCameraPosition()
-    this._notifyViewChange()
+    // ★ 滚轮才是真正的"缩放"：只有这类事件该把 frustumSize 联动到另一侧
+    this._notifyViewChange('zoom')
   }
 
   // ==================== 射线检测 ====================
@@ -1248,7 +1254,8 @@ export class ViewerCanvas {
     s._autoRotate = next
     s._autoRotateLast = 0
     if (next) this.invalidate()
-    if (changed && !(opts && opts.silent)) this._notifyViewChange()
+    // ★ 自动旋转属于"姿态"，联动时不能顺带改缩放
+    if (changed && !(opts && opts.silent)) this._notifyViewChange('auto')
     return true
   }
 
@@ -1271,7 +1278,8 @@ export class ViewerCanvas {
       updateWorldClipPlanes(s.atomsGroup, s.crystalRoot, THREE)
     }
     this.invalidate()
-    if (!(opts && opts.silent)) this._notifyViewChange()
+    // ★ 任意角度旋转只改姿态，联动时绝不改缩放
+    if (!(opts && opts.silent)) this._notifyViewChange('rotate')
     return true
   }
 
@@ -1357,7 +1365,8 @@ export class ViewerCanvas {
      */
     updateWorldClipPlanes(s.atomsGroup, s.crystalRoot, THREE)
     this._updateCameraPosition()
-    this._notifyViewChange()
+    // ★ 双击复位是"整份视角"（姿态 + 缩放）：两侧要一起回到同一套
+    this._notifyViewChange('reset')
   }
 
   setView(direction) {
@@ -1377,7 +1386,8 @@ export class ViewerCanvas {
     // 同上：复位旋转后必须同步世界裁剪平面，否则裁剪与原子错位（薄片）
     updateWorldClipPlanes(s.atomsGroup, s.crystalRoot, THREE)
     this._updateCameraPosition()
-    this._notifyViewChange()
+    // ★ 预置视角是"整份视角"：对比页按 view 全量同步
+    this._notifyViewChange('view')
   }
 
   getViewState() {
@@ -1475,11 +1485,24 @@ export class ViewerCanvas {
     return true
   }
 
-  _notifyViewChange() {
+  /**
+   * 派发视角变化。
+   *
+   * ★★ 2026-12-06（用户："对比模式两侧大小不一致，手动旋转后变糟"）：
+   *   `reason` 是给对比页的**联动分流依据**：旋转/平移绝不能把缩放一起抄走，
+   *   滚轮缩放才该抄 frustumSize，双击复位则要整份回设。
+   *   原先这里不带来源，对比页只能"整份 applyViewState" ⇒ 旋转一次就把
+   *   被操作侧的视景体抄给另一侧，另一侧的缩放被悄悄改写。
+   *
+   * @param {'rotate'|'pan'|'auto'|'zoom'|'view'|'reset'} [reason]
+   */
+  _notifyViewChange(reason) {
     const s = this._state
     if (s._suppressViewEvent) return
     const state = this.getViewState()
-    if (state) this._triggerEvent('viewstatechange', state)
+    if (!state) return
+    state.reason = reason || 'view'
+    this._triggerEvent('viewstatechange', state)
   }
 
   /** 调整尺寸 */

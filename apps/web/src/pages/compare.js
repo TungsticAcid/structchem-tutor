@@ -14,6 +14,9 @@ import { resolveEffectiveModelType } from '@crystal/lib/model-mode.js'
 import crystalIndex from '@crystal/data/crystalIndex.js'
 // ★ 能力判据只此一处（空隙图层 / 氢键 / 分子晶体），查看页也用同一份
 import { crystalCaps } from '@modules/crystal/capabilities.js'
+// ★ 联动时"抄哪些相机字段"与"共同视景体"的纯规则（Node 测试可直接守）。
+//   见 lib/view-sync.js 文件头：旋转绝不能顺带改缩放，这是本轮用户报的根因。
+import { linkedViewPatch, commonFrustumSize } from '@crystal/lib/view-sync.js'
 import { router } from '../shell/router.js'
 import { globalData } from '../shell/app-state.js'
 import { registerViewerPage, unregisterViewerPage } from '../shell/agent-bridge.js'
@@ -1240,21 +1243,48 @@ export class ComparePage {
     // ★ 统一两侧的**视景体（缩放）**。
     //
     //   双晶体模式下两个晶体的尺寸不同，各自的默认视景体也不同——实测
-    //   NaCl 是 20.97、CsCl 是 16.9。于是两侧缩放不同，**旋转同样的角度
-    //   在屏幕上看起来幅度不同**，学生会觉得"两侧转起来不一致"（就是这样被报出来的）。
+    //   NaCl 是 23.25、Cu(fcc) 是 15.36。于是两侧"同一晶胞边长对应的像素长度"
+    //   不同，旋转看起来幅度不同，学生会觉得"两侧不一致"（就是这样被报出来的）。
     //
-    //   「对齐样式」按设计只管样式（模型/图层/外观）、不管缩放，而用户点它的期望是
-    //   "让两侧可以对照着看"——缩放不同就没法对照。故这里在**两侧都加载完之后自动统一**，
-    //   不必等用户去点按钮。
-    //
-    //   取较大的那个：宁可两侧都略远（完整可见），也不要一侧被裁掉。
-    const rL = this._leftCanvas && this._leftCanvas._state ? this._leftCanvas._state.radius : null
-    const rR = this._rightCanvas && this._rightCanvas._state ? this._rightCanvas._state.radius : null
-    if (rL && rR && Math.abs(rL - rR) > 0.01) {
-      const r = Math.max(rL, rR)
-      this._leftCanvas.applyViewState({ radius: r })
-      this._rightCanvas.applyViewState({ radius: r })
+    //   ★★ 2026-12-06（用户："手动旋转之后左侧明显变大、右侧变小"）：
+    //   原实现只把 `radius` 对齐到较大值，**没有对齐 `frustumSize`** ——
+    //   而正交投影的大小只由 frustumSize 决定，radius 只影响相机距离。
+    //   于是两侧屏幕尺寸仍然不同；更糟的是旋转事件会把被操作侧的 frustumSize
+    //   抄给另一侧，缩放突然改变（详见 lib/view-sync.js）。
+    //   ⇒ 这里在两侧都加载完之后真正统一视景体；联动模式下才做（独立模式各自独立）。
+    if (this._state.syncMode) this._unifyScale()
+  }
+
+  /**
+   * 把两侧的**缩放**统一到同一个视景体。
+   *
+   * ★ 取较大的 frustumSize（"看得更远"）：宁可两侧都略小，也不要任何一侧被裁掉。
+   * ★ 同时把 `radius` 也对齐到较大值：正交投影的**屏幕大小**由 frustumSize 决定，
+   *   radius 只影响相机距离（雾/裁剪深度）；但对齐它能让两侧的相机深度语义一致，
+   *   数值报告里也不会出现"radius 相同、frustum 不同"这种看起来自相矛盾的状态。
+   * ★ 只在**联动模式**调用（独立模式下两侧本就该各自拟合自己的晶体）。
+   * @returns {boolean} 是否真的改了数值
+   */
+  _unifyScale() {
+    const l = this._leftCanvas && this._leftCanvas._state
+    const r = this._rightCanvas && this._rightCanvas._state
+    if (!l || !r || !this._leftCanvas || !this._rightCanvas) return false
+    let changed = false
+    const rL = l.radius
+    const rR = r.radius
+    if (rL && rR && Math.abs(rL - rR) > 1e-6) {
+      const radius = Math.max(rL, rR)
+      this._leftCanvas.applyViewState({ radius })
+      this._rightCanvas.applyViewState({ radius })
+      changed = true
     }
+    const common = commonFrustumSize(l._frustumSize, r._frustumSize)
+    if (common != null) {
+      this._leftCanvas.applyViewState({ frustumSize: common })
+      this._rightCanvas.applyViewState({ frustumSize: common })
+      changed = true
+    }
+    return changed
   }
 
   _onViewStateChange(source, viewState) {
@@ -1274,8 +1304,17 @@ export class ComparePage {
     }
     if (!this._state.syncMode || this._syncing) return
     this._syncing = true
-    if (source === 'left') this._rightCanvas?.applyViewState(viewState)
-    else this._leftCanvas?.applyViewState(viewState)
+    /**
+     * ★★ 2026-12-06（用户："手动旋转之后两侧大小不一致"）：
+     *   不能把整份 viewState 原样抄给另一侧 —— 旋转事件里也带着 `frustumSize`，
+     *   一抄就会改掉另一侧的缩放。按事件种类取子集：旋转/平移只抄姿态，
+     *   滚轮缩放才抄视景体，复位/预置视角才整份回设。
+     */
+    const patch = linkedViewPatch(viewState, viewState && viewState.reason)
+    if (patch) {
+      if (source === 'left') this._rightCanvas?.applyViewState(patch)
+      else this._leftCanvas?.applyViewState(patch)
+    }
     /**
      * ★ 联动时"自动旋转开关"也要一起对齐：applyViewState 会 silent 地把另一侧
      *   setAutoRotate(false)，但不会派发事件 ⇒ 页面里的逐侧标记必须在这里同步，
@@ -1292,9 +1331,16 @@ export class ComparePage {
   _onResetView(source) {
     // 非联动模式下各自独立重置（已在 viewer-canvas 自行处理）
     if (!this._state.syncMode) return
-    // 联动模式下双击一侧时同步重置另一侧
-    if (source === 'left') this._rightCanvas?.resetView()
-    else this._leftCanvas?.resetView()
+    /**
+     * ★★ 2026-12-06（用户："双击复位后两侧缩放又对不上"）：
+     *   源画布的 `resetView()` 已经派发了 `reason:'reset'` 的**整份视角**，
+     *   `_onViewStateChange` 会把姿态与视景体一起抄给另一侧。
+     *   这里若再调另一侧的 `resetView()`，它会用**自己的** `_homeView`
+     *   重新拟合（两块晶体的 suggestedRadius 不同）⇒ 刚同步好的缩放又被覆盖。
+     *   ⇒ 联动模式下只让源画布复位、另一侧跟随事件同步；这里什么都不用做。
+     *   （独立模式在上面已早退，各自复位仍然成立。）
+     */
+    void source
   }
 
   _onToggleLayout() {
@@ -1409,18 +1455,11 @@ export class ComparePage {
     if (this._rightCanvas) this._rightCanvas.setProps(this._mkProps('right'))
 
     // ★ 同时对齐**视景体（缩放）**。
-    //   样式对了但缩放不同，"对照着看"仍然做不到——实测双晶体模式下
-    //   NaCl 与 CsCl 的默认视景体差 4 个单位（20.97 vs 16.9），旋转同样的角度
-    //   在屏幕上看起来幅度不同，会被当成"两侧不一致"。
-    //   （这不是与「对齐视角」重复：那个按钮对齐的是完整的相机状态含转向，
-    //     这里只统一"看得见多大范围"这一项，因为它是"样式可比"的前提。）
-    const rL = this._leftCanvas && this._leftCanvas._state ? this._leftCanvas._state.radius : null
-    const rR = this._rightCanvas && this._rightCanvas._state ? this._rightCanvas._state.radius : null
-    if (rL && rR && Math.abs(rL - rR) > 0.01) {
-      const r = Math.max(rL, rR)
-      this._leftCanvas.applyViewState({ radius: r })
-      this._rightCanvas.applyViewState({ radius: r })
-    }
+    //   样式对了但缩放不同，"对照着看"仍然做不到：实测双晶体模式下
+    //   NaCl 的拟合视景体 23.25、Cu 的 15.36，旋转同样的角度在屏幕上看起来
+    //   幅度不同，会被当成"两侧不一致"。
+    //   ★ 独立模式下不碰缩放（那是用户明确选择的"各自独立"）。
+    if (this._state.syncMode) this._unifyScale()
 
     // ★ 标签统一走 _refreshLabels()（原先这段在这里又写了一份，与 mount/onLangChange
     //   三处各写一遍 —— 本仓库的老毛病；改一处漏两处）
