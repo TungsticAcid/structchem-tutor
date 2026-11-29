@@ -174,7 +174,14 @@ export function createModule(opts = {}) {
      *   这是如实为空，不是遗漏。覆盖缺口由 selftest 的 KNOWN_ROLE_GAPS 双向棘轮守着。
      */
     roles: {
-      quizGen: 'generateQuiz',
+      /**
+       * ★ 一个角色可以绑**一组**工具（resolveTools 支持数组）。
+       *   普通题与对比题都是"出题"这一种意图，却分属两个工具名；若不这么绑，
+       *   就得再发明一个角色并改 constraints 的节点表——那又把模块专名带回了中枢。
+       *   ★ 刻意**只**放这两个：checkAnswer / diagnoseError / generateVariant 仍在
+       *     grade 节点（quiz 节点不能判卷，这条不能因为加对比题而松动）。
+       */
+      quizGen: ['generateQuiz', 'generateCompareQuiz'],
       diagnose: 'diagnoseError',
       answerCheck: 'checkAnswer',
       variant: 'generateVariant',

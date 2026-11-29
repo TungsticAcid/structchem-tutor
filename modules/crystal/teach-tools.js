@@ -5,14 +5,17 @@
  * 根本区别：**query 只读事实，teach 会推进教学流程**（出题、判定、诊断、记录掌握度），
  * 故它们的可见性由决策节点严格裁决：
  *
- *   · `generateQuiz`  只在 **quiz 节点**可见（经 `allowExtra` 单点放行）
+ *   · `generateQuiz` / `generateCompareQuiz`
+ *     只在 **quiz 节点**可见（经模块角色 `quizGen` 单点放行）
  *   · `checkAnswer` / `diagnoseError` / `generateVariant` / `recordLearningEvent`
  *     只在 **grade 节点**可见（它本就有 teach 授权）
  *
- * ★ 为什么给 quiz 节点用 `allowExtra: ['generateQuiz']` 而不是 `grants: [..., 'teach']`：
+ * ★ 为什么给 quiz 节点用角色 `quizGen` 而不是 `grants: [..., 'teach']`：
  *   后者会连带把 `checkAnswer` 一起放开——**出题节点就获得了判卷能力**，
  *   它可能"顺手"把答案判了，绕过学生作答这一环。单点放行才符合
  *   "能用权限表达的就不要用文字表达"（CLAUDE.md §一.1）。
+ *   ★ `quizGen` 绑的是**一组**工具（普通题 + 对比题），不是给 quiz 节点加类别：
+ *     grade 节点才有的判卷/诊断仍然一个都进不来（见 modules/crystal/index.js 的 roles）。
  *
  * ★ 这些工具**都不返回答案**（除 checkAnswer 判分后），因为答案冻结在引擎的题库里。
  *   模型拿到的题目只有题干与选项文本——**结构上无法泄题**。
@@ -20,6 +23,9 @@
 
 import { startFeynman } from '../../packages/agent-core/core/feynman.js'
 import { evaluateTranscript } from './quiz/data/feynman-keys.js'
+// ★ 用 t() 而不是写死中文：对比题的 instruction 会随工具回执发给模型，
+//   英文界面下不该突然出现一句中文（它不走 DOM 扫描替换）。
+import { t } from './i18n-live.js'
 
 const def = (name, description, properties, required) => ({
   type: 'function',
@@ -68,6 +74,12 @@ export function createTeachTools(opts = {}) {
         },
         difficulty: { type: 'string', description: '可选：L1–L4' },
       }, ['kp']),
+
+      def('generateCompareQuiz',
+        '用于学生要一道**两块晶体对比**的题（如「出一道 CsCl 和 α-Fe 对比的题目」）。程序会挑一个两块晶体**确实不同**的维度（点阵型式 > 配位数 > 空间群 > 结构基元 > 晶系），问「分别是什么」。**返回的题目不含答案**——答案已由程序算定并冻结在本地，你无法看到它，也不要猜测。请把题干与 4 个选项原样呈现给学生，等学生作答后调用 checkAnswer 判分。a、b 必须是 listCrystals 里真实存在的两个不同 id，禁止编造。', {
+        a: { type: 'string', description: '第一块晶体的 id（如 csCl）' },
+        b: { type: 'string', description: '第二块晶体的 id（如 bcc）' },
+      }, ['a', 'b']),
 
       def('checkAnswer',
         '判定学生的作答并返回解析。**判定完全在本地完成，不经模型**——你不需要（也不应该）自己判断对错。答错时会一并给出错因与一组**诊断动作**：请按 grade 节点的纪律，把这些动作下发到视图上，引导学生自己看出矛盾，**不要直接说出正确答案**。', {
@@ -126,6 +138,19 @@ export function createTeachTools(opts = {}) {
       //   （它认为"卡片本身就是内容"），学生会觉得莫名其妙多了一张卡。
       return Object.assign({}, r, {
         instruction: '题目卡已经显示给学生了（含 4 个可点击选项）。请用**一句话**说明这道题在考查什么，然后停下来等学生作答。**不要**在文字里重复题干与选项（卡片里已经有了），**不要**提示或暗示答案，也不要自己判分——学生点选后由 checkAnswer 本地判定。',
+      })
+    },
+
+    /**
+     * 对比题：直接转发引擎的 `generateCompare`。
+     * ★ 这里**不做任何题型判断或补全**（不给缺省晶体、不猜维度）——"哪两块、比什么"
+     *   是学生的原话，由模型从上下文里取出来；宿主猜错就会出一张与请求无关的题卡。
+     */
+    generateCompareQuiz(p) {
+      const r = quiz.generateCompare({ a: p && p.a, b: p && p.b })
+      if (r.error) return r
+      return Object.assign({}, r, {
+        instruction: t('crystal.t.teach-tools.compareInstruction'),
       })
     },
 

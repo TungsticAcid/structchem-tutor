@@ -95,7 +95,15 @@ export function createQuizUI(deps = {}) {
     const { name, result } = info
     if (result.error) return
 
-    if (name === 'generateQuiz' && result.id && Array.isArray(result.options)) {
+    /**
+     * ★ 两种出题工具都渲染**同一张**题目卡（`generateCompareQuiz` 的返回形状与
+     *   `generateQuiz` 完全一致：id / stem / options / questionView）。
+     *   ★ 判据只认"返回体长得像一道题"，不认工具名以外的东西；把名字列在这里，
+     *     是因为工具结果没有统一的题目标记，而白名单漏一个新名字的表现是
+     *     **学生看不到题卡**（不报错）—— 加工具时必须同时改这里。
+     */
+    if ((name === 'generateQuiz' || name === 'generateCompareQuiz')
+      && result.id && Array.isArray(result.options)) {
       /**
        * ★ 计数：练习入口靠它判断"这一轮到底出没出题卡"。
        *   模型有时不调 generateQuiz（实测：它自己把题干与选项写成一段文字），

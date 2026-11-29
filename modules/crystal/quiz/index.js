@@ -1,11 +1,12 @@
 /**
  * index.js — 出题引擎
  *
- * 对外四个能力，都对应 `module/tools.js` 的 teach 类工具：
- *   generate  → generateQuiz         出题（通道 A 数据驱动）
- *   check     → checkAnswer          判分（★ 纯本地下标比较，不经模型）
- *   diagnose  → diagnoseError        错因诊断（把画面切到能揭示错误的状态）
- *   explain   → （随 check 一并返回）  解析
+ * 对外能力，都对应 `module/tools.js` 的 teach 类工具：
+ *   generate        → generateQuiz        出题（通道 A 数据驱动）
+ *   generateCompare → generateCompareQuiz 两晶体对比题（a/b 是两块晶体，见 compare.js）
+ *   check           → checkAnswer         判分（★ 纯本地下标比较，不经模型）
+ *   diagnose        → diagnoseError       错因诊断（把画面切到能揭示错误的状态）
+ *   explain         → （随 check 一并返回） 解析
  *
  * ★ 三条不可动摇的约定：
  *
@@ -35,6 +36,7 @@ import { selfCheck } from './selfcheck.js'
 import { crystalsForKnowledgePoint, KP_CRYSTAL_MATRIX } from './data/kp-crystal-matrix.js'
 import { causesForKnowledgePoint, causeById } from './data/error-causes.js'
 import { buildConcept } from './concept.js'
+import { buildCompareQuestion } from './compare.js'
 import { buildPresetView, buildQuestionView } from './preset-view.js'
 
 /** 把 'C5' / 'crystal:C5' 统一为 'crystal:C5' */
@@ -219,6 +221,39 @@ export function createQuizEngine(deps = {}) {
     }
     const sc = selfCheck(q)
     if (!sc.ok) return { error: '概念题自校验未通过：' + sc.problems.join('；') }
+    bank.set(q.id, q)
+    return toModelView(q)
+  }
+
+  /**
+   * 出一道具「两块晶体对比」的题（如「CsCl 型 与 α-Fe 型 的点阵型式分别是什么？」）。
+   *
+   * ★ 与 generate 的差别：generate 是"一个知识点 + 一块晶体"；对比题的**题面**
+   *   由两块晶体的数据共同决定，所以 a、b 都是必需的，而且必须**真的存在差异**
+   *   —— 两块一模一样的晶体出不了"分别是什么"（那样四个选项会退化成两个）。
+   *   挑维度的优先级、干扰项的三个错法见 compare.js 的文件头。
+   *
+   * ★ 收尾走与通道 A/B **同一条**边界：`selfCheck` → 冻结答案 → 入库 → `toModelView`
+   *   （给模型的回执没有 answerIndex / explanation / presetView）。不另开一条
+   *   "对比题专用"的脱敏路径：多一条路径就多一处会忘记抹答案的地方。
+   *
+   * @param {Object} opts { a, b } 两块晶体的 id
+   * @returns {Object} 题目（**不含答案**）或 { error }
+   */
+  function generateCompare({ a, b } = {}) {
+    const q = buildCompareQuestion({ a, b, loadData, seed: (++seq) * 7919 })
+    if (q.error) return q
+
+    // ★ id 用独立的 `qc-` 前缀、且与洗牌种子无算术关系：`toModelView` 会把 id
+    //   发给模型，若 id 能反推种子，模型就能重放洗牌求出正确项（见上方 qidSeq 的说明）。
+    q.id = `qc-${++qidSeq}`
+    q.reviewStatus = 'generated'
+
+    const sc = selfCheck(q)
+    if (!sc.ok) {
+      return { error: t('crystal.t.compareQuiz.selfcheck', { p1: sc.problems.join(t('crystal.quiz.listSep')) }) }
+    }
+
     bank.set(q.id, q)
     return toModelView(q)
   }
@@ -544,7 +579,7 @@ export function createQuizEngine(deps = {}) {
   }
 
   return {
-    generate, check, variant, explain, capabilities, diagnose,
+    generate, generateCompare, check, variant, explain, capabilities, diagnose,
     /** 只读看答案（练习模式的「看答案」按钮用，不改作答状态） */
     peek,
     /** 练习守卫：未作答题目的"答案图层"集合（facade 据此拒绝泄题动作） */

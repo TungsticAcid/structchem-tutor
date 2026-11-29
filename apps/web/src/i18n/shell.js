@@ -239,6 +239,12 @@ export const zh = {
   /** ★ 2026-10-08：模型没走工具时，宿主直接函数调用出题引擎兜底，并如实告诉学生 */
   'shell.practice.toolFallback': '模型这一轮没有调用出题工具，已直接调用 generateQuiz 生成题目',
   /**
+   * ★★ 2026-11-29（对比题）：用户**明确要对比题**而这一轮没出成卡时，宿主不再拿
+   *   "上一题/默认知识点"顶替（那会出一张与请求无关的卡），只发这一条提示，
+   *   正文由模型解释。学生看到的是一句实话，而不是一道答非所问的题。
+   */
+  'shell.practice.compareNoCard': '题库这一轮没有出成对比题（对比题要有两块真实存在、且在点阵型式/配位数/空间群等维度上不同的晶体）',
+  /**
    * ★★ 2026-11-27：学生作答后，把**结果**作为内部上下文交给模型。
    *   判分仍走本地（不经模型），这条只是让下一轮讲解接得上——否则模型只会反问
    *   "你先说说你是怎么选的"（真机就是这么回的）。
@@ -486,6 +492,8 @@ export const en = {
     + 'and do not compute the answer) — the question card appears automatically; '
     + 'just say in one sentence what this question tests.',
   'shell.practice.toolFallback': 'The model did not call the quiz tool this turn, so generateQuiz was called directly',
+  'shell.practice.compareNoCard': 'The question bank did not produce a comparison question this round '
+    + '(a comparison question needs two real crystals that differ in lattice type, coordination number, space group, etc.)',
   'shell.practice.noteRight': '(The student just answered on the question card — question: “{stem}”, options: {options}; '
     + 'they chose “{chosen}” and it is **correct**. '
     + '**correct**. Build on this when explaining; do not re-issue the same question.)',

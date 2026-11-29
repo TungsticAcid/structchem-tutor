@@ -195,6 +195,80 @@ console.log('【③ check 的两条路径】—— 模型拿不到答案；判�
 }
 
 // ---------------------------------------------------------------------------
+console.log('【③b 对比题】—— 两块晶体的差异题：题干/选项/脱敏/判分/诊断链路')
+{
+  const quiz = freshEngine()
+  const teach = createTeachTools({ quiz })
+  // 走**工具层**真调一次（模型拿到的就是这一份；只测引擎会漏掉 def/handler 的接线）
+  const r = teach.handlers.generateCompareQuiz({ a: 'csCl', b: 'bcc' })
+  ok(!!r && !r.error, `对比题出不来（csCl/bcc）：${(r && r.error) || ''}`)
+  if (r && !r.error) {
+    // ---- 题干必须同时点明两块晶体（否则学生不知道在比哪两块）----
+    ok(String(r.stem).includes('CsCl') && String(r.stem).includes('α-Fe'),
+      `题干没有同时提到两块晶体：${r.stem}`)
+    // ---- 四个选项互不相同；A/B 对调、两个"混同"错法都在 ----
+    ok(Array.isArray(r.options) && r.options.length === 4,
+      `对比题选项不是 4 个：${JSON.stringify(r.options)}`)
+    ok(new Set(r.options).size === r.options.length,
+      `对比题选项有重复：${r.options.join(' / ')}`)
+    const texts = r.options.join('\n')
+    ok(/体心立方\(cI\)/.test(texts) && /简单立方\(cP\)/.test(texts),
+      `选项里没有出现两边的点阵型式：${texts.replace(/\n/g, ' | ')}`)
+    // ★ 三种错法都要在：互换（A/B 两个值同时出现）×2、都说成 a、都说成 b
+    const both = r.options.filter((x) => /体心立方\(cI\)/.test(x) && /简单立方\(cP\)/.test(x))
+    ok(both.length === 2,
+      `互换型干扰项缺失（应有 2 个同时含两个值的选项，实际 ${both.length} 个）：${r.options.join(' / ')}`)
+    ok(r.options.some((x) => !/简单立方\(cP\)/.test(x)) && r.options.some((x) => !/体心立方\(cI\)/.test(x)),
+      `"都说成同一个值"的两种混同干扰项缺失：${r.options.join(' / ')}`)
+    // ---- 给模型的回执不得含答案/解析/揭示答案的预设视图 ----
+    const hit = leaks(r)
+    ok(hit.length === 0, `对比题的工具回执含答案字段 ${hit.join(',')}：${JSON.stringify(r).slice(0, 240)}`)
+
+    // ---- 学生路径：判对 / 判错都必须正确 ----
+    const full = quiz._bank.get(r.id)
+    ok(!!full && Number.isInteger(full.answerIndex) && full.answerIndex >= 0 && full.answerIndex < 4,
+      `题库里的答案下标不合法：${full && full.answerIndex}`)
+    const right = quiz.check({ questionId: r.id, chosenIndex: full.answerIndex, by: 'student' })
+    ok(right && !right.error && right.correct === true && right.answerIndex === full.answerIndex,
+      `学生选对时判定错误：${JSON.stringify(right).slice(0, 200)}`)
+    ok(right && typeof right.answerText === 'string' && typeof right.explanation === 'string'
+      && /点阵型式/.test(right.explanation),
+      '学生路径的 check 没有返回答案/解析（题目卡反馈会渲染不出来，或解析没讲清维度）')
+    // 解析必须真的讲清两边的值（程序生成的一句话）
+    ok(right && right.explanation.includes('简单立方(cP)') && right.explanation.includes('体心立方(cI)'),
+      `解析没有讲清两边的值：${right && right.explanation}`)
+
+    const wrongIdx = (full.answerIndex + 1) % 4
+    const wrong = quiz.check({ questionId: r.id, chosenIndex: wrongIdx, by: 'student' })
+    ok(wrong && !wrong.error && wrong.correct === false,
+      `学生选错时判定错误：${JSON.stringify(wrong).slice(0, 200)}`)
+    // 对比题的错项没有登记具体错因 ⇒ 必须退回通用错因（否则 grade 节点编不出 causeId）
+    ok(wrong && wrong.causeId === 'E-UNC' && Array.isArray(wrong.diagnosticActions)
+      && wrong.diagnosticActions.length > 0,
+      `错项没有退回通用错因 E-UNC：${JSON.stringify(wrong && { causeId: wrong.causeId }).slice(0, 160)}`)
+
+    // ---- grade 链路：diagnose / explain 都不许炸 ----
+    const diag = quiz.diagnose(wrong.causeId)
+    ok(diag && !diag.error && Array.isArray(diag.actions) && diag.actions.length > 0,
+      `diagnose 对比题错因失败：${diag && diag.error}`)
+    const exp = quiz.explain({ questionId: r.id })
+    ok(exp && !exp.error && typeof exp.explanation === 'string' && exp.answerText === full.answerText,
+      `explain 对比题失败：${(exp && exp.error) || '返回缺字段'}`)
+  }
+
+  // ---- 不应出题的情形：同一块晶体 / 不存在的 id ----
+  const same = quiz.generateCompare({ a: 'fcc', b: 'fcc' })
+  ok(!!same && !!same.error && /同一块|没有可对比/.test(same.error),
+    `a==b 没有给出明确错误：${JSON.stringify(same)}`)
+  const unknown = quiz.generateCompare({ a: 'no-such-crystal', b: 'bcc' })
+  ok(!!unknown && !!unknown.error && /找不到晶体数据.*no-such-crystal/.test(unknown.error),
+    `未知 id 没有给出具体错误：${JSON.stringify(unknown)}`)
+  const missing = quiz.generateCompare({ a: 'csCl' })
+  ok(!!missing && !!missing.error && /两个晶体/.test(missing.error),
+    `缺 b 没有给出明确错误：${JSON.stringify(missing)}`)
+}
+
+// ---------------------------------------------------------------------------
 console.log('【④ 纯邻近值题型的干扰项】—— 不允许存在固定的可反推倍比')
 {
   const quiz = freshEngine()
@@ -403,6 +477,7 @@ console.log('【④ 纯邻近值题型的干扰项】—— 不允许存在固�
 
   const ARGS = {
     generateQuiz: { kp: 'crystal:C2', topic: 'atomsInCell' },
+    generateCompareQuiz: { a: 'csCl', b: 'bcc' },
     checkAnswer: { questionId: qid, chosenIndex: 0, by: 'student' },
     diagnoseError: { causeId: 'E-B3' },
     generateVariant: { questionId: qid },

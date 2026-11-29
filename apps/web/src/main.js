@@ -1077,7 +1077,9 @@ function wrapHandlers(handlers) {
       if (turn.tools.size < 12) turn.tools.add(info.name)
       const result = info.result || {}
       // 模型出的题（真实题目卡出现）与模型判的作答，也计入练习指标。
-      if (info.name === 'generateQuiz' && !result.error) {
+      // ★ 对比题是**另一种出题工具**（generateCompareQuiz），同样算"模型出一道题"；
+      //   漏掉它的表现是统计里对比题永远是 0 —— 不报错，只是数据静默缺失。
+      if ((info.name === 'generateQuiz' || info.name === 'generateCompareQuiz') && !result.error) {
         analytics.quizStart(moduleOfTurn(), 'agent')
       }
       if (info.name === 'checkAnswer' && !result.error && result.correct !== undefined) {
@@ -1355,7 +1357,21 @@ panel = createPanel({
      *     "这道题为什么选错""再讲讲这题"都**不**命中（它们问的是已有题，不是要新题）。
      */
     const text0 = String(text || '')
-    const wantsQuiz = /(出|来|换|加|再)\s*(一|两|几)?\s*道?[^。！？]{0,24}题|考考我|考我|做题|练习一下/.test(text0)
+    /**
+     * ★★ 2026-11-29（本题型新增时的兜底修正）：**对比题**是另一条出题入口。
+     *   「出一道 CsCl 和 α-Fe 对比的题目」按原来的出题正则也能命中，于是这一轮会切到
+     *   quiz 节点；但模型若没调工具，旧兜底会拿**上一题的题型/晶体**（或默认 crystal:C3）
+     *   渲染一张**与用户请求无关**的题卡 —— 学生问的是两块晶体对比，拿到的却是
+     *   "空间利用率是多少"。那比"没有题"更糟：它看起来像答案，实际答非所问。
+     *
+     *   判据刻意**要求"要题"的动词与"对比/比较"同现**（`出/来/换/加/再/给/要/考` +
+     *   `对比|比较` + `题`），这样"这道对比题为什么选错"（在问已有题）不会命中。
+     *   命中时这一轮仍走 quiz 节点（模型有机会正确调用 generateCompareQuiz），
+     *   只是**不再用默认知识点兜底出卡**（见下方 finally 里的分支）。
+     */
+    const wantsCompareQuiz = /(出|来|换|加|再|给|要|考)[^。！？]{0,30}(对比|比较)[^。！？]{0,24}题/.test(text0)
+    const wantsQuiz = wantsCompareQuiz
+      || /(出|来|换|加|再)\s*(一|两|几)?\s*道?[^。！？]{0,24}题|考考我|考我|做题|练习一下/.test(text0)
     const prevNode = app.node
     if (wantsQuiz && prevNode !== 'quiz') {
       try { app.setNode('quiz') } catch (e) { /* 切不过去就按原节点走 */ }
@@ -1372,11 +1388,22 @@ panel = createPanel({
         try {
           const after = quizUI && quizUI.renderedCards ? quizUI.renderedCards() : 0
           if (after <= cardsBefore) {
-            const meta = quizUI && typeof quizUI.lastMeta === 'function' ? quizUI.lastMeta() : null
-            const q = quiz.generate({ kp: (meta && meta.kp) || 'crystal:C3', crystalId: (meta && meta.crystalId) || undefined, topic: (meta && meta.topic) || undefined })
-            if (q && !q.error) {
-              quizUI.renderQuestion(q)
-              panel.addChip(t('shell.practice.toolFallback'), 'info')
+            if (wantsCompareQuiz) {
+              /**
+               * ★ 对比题**不做**"照上一题兜底"：它的题面必须点明用户说的那两块晶体，
+               *   而宿主手里只有上一题的 `lastMeta`（或干脆没有）——拿它渲染出来的卡
+               *   与这次请求无关（正是本轮要修的那条）。
+               *   ★ 也不在这里"猜晶体 id 再调工具"：id 要从学生原话里可靠地映射出来，
+               *   猜错就是另一张错卡。宿主只如实发一条提示，正文由模型说明。
+               */
+              panel.addChip(t('shell.practice.compareNoCard'), 'info')
+            } else {
+              const meta = quizUI && typeof quizUI.lastMeta === 'function' ? quizUI.lastMeta() : null
+              const q = quiz.generate({ kp: (meta && meta.kp) || 'crystal:C3', crystalId: (meta && meta.crystalId) || undefined, topic: (meta && meta.topic) || undefined })
+              if (q && !q.error) {
+                quizUI.renderQuestion(q)
+                panel.addChip(t('shell.practice.toolFallback'), 'info')
+              }
             }
           }
         } catch (e) { /* 兜底失败不该影响这一轮对话 */ }
@@ -1394,7 +1421,7 @@ panel = createPanel({
    *   判据是"这个返回里有没有标准答案"，不是"这个工具叫不叫 quiz"：判卷类工具
    *   （gradeAnswer 一类）的返回本来就该看到，故不入此列。
    */
-  isSensitiveTool: (name) => name === 'generateQuiz',
+  isSensitiveTool: (name) => name === 'generateQuiz' || name === 'generateCompareQuiz',
   onStop: () => app.stop(),
   hasKey: () => settings.hasKey(),
   // ★ 这条是**唯一**的"因缺 Key 自动弹设置"通路（面板发送时 / 收到 no_key 时都走它）。
@@ -2057,4 +2084,6 @@ window.__chemAgent = {
   loadKnowledge: (id) => knowledge.load(id),
   /** 出题引擎的直接入口（实机验证卡片渲染时用，绕过模型） */
   generateQuiz: (opts) => quiz.generate(opts),
+  /** 对比题的直接入口（同上；"模型有没有调工具"仍看 app.send 的 summary.tools） */
+  generateCompareQuiz: (opts) => quiz.generateCompare(opts),
 }

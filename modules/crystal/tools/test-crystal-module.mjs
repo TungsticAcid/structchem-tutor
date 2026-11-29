@@ -721,6 +721,56 @@ console.log('【⑨ 晶胞裁剪 + 逐侧操作】')
   check('不带 side 时仍然两侧同改（向后兼容）', applied.length === 2, JSON.stringify(applied))
 }
 
+// ============================================================================
+// 对比题的**节点权限**：quiz 节点要拿到它，且不能因此拿到判卷能力
+//
+// ★★ 2026-11-29：`quizGen` 角色从"一个工具名"扩成"一组工具名"
+//   （generateQuiz + generateCompareQuiz），`resolveTools` 相应支持数组。
+//   这条守卫钉两件事：
+//     ① 数组真的被解析成**两个**工具（不是被当成一个名字加进去、静默失效）；
+//     ② 「quiz 节点不能判卷」这条**没有被顺带放开** —— 这是加任何出题工具时
+//        最容易踩坏的一条（把 grants 加上 teach 就全松了）。
+// ============================================================================
+{
+  const { createModule: createCrystalModule } = await import('../index.js')
+  const { resolveTools } = await import('../../../packages/agent-core/nodes/constraints.js')
+  // 与壳的实际接法同形（见 selftest.moduleBuilt）：注入 quiz 才会挂 teach 类工具。
+  // 这里只需要**构造**，不需要真的出题，故引擎用空壳、compute 用同形桩。
+  const mod = createCrystalModule({
+    view: mkView(),
+    catalog: CATALOG,
+    loadData: (id) => ({ id, name: id, formula: id, lattice: {} }),
+    quiz: {},
+    compute: {
+      cellVolume: () => 1,
+      atomCount: () => 1,
+      computeDensity: () => ({ density: 1 }),
+      nearestSameAtomDistance: () => ({ distance: 1 }),
+    },
+  })
+  const defsByClass = {}
+  for (const [cls, list] of Object.entries(mod.defs)) {
+    defsByClass[cls] = (list || []).map((d) => d.function.name)
+  }
+  const toolsFor = (node) => resolveTools(node, defsByClass, mod.roles)
+  const quizTools = toolsFor('quiz')
+  check('★ quiz 节点看得到普通出题工具 generateQuiz',
+    quizTools.includes('generateQuiz'), quizTools.join(','))
+  check('★ quiz 节点看得到对比题工具 generateCompareQuiz（角色绑了一组工具，数组被逐个解析）',
+    quizTools.includes('generateCompareQuiz'), quizTools.join(','))
+  check('★ quiz 节点**看不到** checkAnswer（出题节点不能判卷这条没被放开）',
+    !quizTools.includes('checkAnswer'), quizTools.join(','))
+  check('★ quiz 节点也看不到诊断/变式/学情（它们仍属 grade 节点）',
+    ['diagnoseError', 'generateVariant', 'recordLearningEvent', 'startFeynmanCheck', 'evaluateFeynman', 'recommendNext']
+      .every((n) => !quizTools.includes(n)), quizTools.join(','))
+
+  const gradeTools = toolsFor('grade')
+  check('grade 节点仍拿得到 checkAnswer（角色数组改动没有误伤判卷）',
+    gradeTools.includes('checkAnswer'), gradeTools.join(','))
+  check('grade 节点仍被 deny 掉自由操控（applySceneActions 不在其工具里）',
+    !gradeTools.includes('applySceneActions'), gradeTools.join(','))
+}
+
 console.log(`\n${'═'.repeat(60)}`)
 console.log(`test-crystal-module 结果：通过 ${pass} 项，失败 ${fail} 项`)
 console.log('═'.repeat(60))

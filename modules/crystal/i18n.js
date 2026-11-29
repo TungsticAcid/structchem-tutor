@@ -65,6 +65,30 @@ export const zh = Object.assign({
   'crystal.t.ui.9': '你的作答：{p1}',
   'crystal.t.ui.10': '要点：{p1}',
 
+  // ---- 对比题（quiz/compare.js）：题干、选项、解析、报错 ----
+  // ★ 这些串都**带变量**（两块晶体的名字与两个维度的取值每次不同），故走 t() 键表，
+  //   不能靠 DOM 扫描替换（那条路只认逐字节相同的整串）。
+  'crystal.t.compareQuiz.stem': '{a} 与 {b} 的{dim}分别是什么？',
+  'crystal.t.compareQuiz.option': 'A 是 {a}，B 是 {b}',
+  // 备选说法：选项去重时换一种写法（语义完全一致，只是标点不同）
+  'crystal.t.compareQuiz.optionPlain': 'A：{a}；B：{b}',
+  'crystal.t.compareQuiz.optionColon': 'A 为 {a}，B 为 {b}',
+  // 极端兜底：三个说法都撞车时带编号，保证四个选项互不相同
+  'crystal.t.compareQuiz.optionFallback': 'A 是 {a}，B 是 {b}（易混说法 {n}）',
+  'crystal.t.compareQuiz.explain': '{a} 的{dim}是「{av}」，{b} 的{dim}是「{bv}」，两者不同。',
+  'crystal.t.compareQuiz.dim.latticeType': '点阵型式',
+  'crystal.t.compareQuiz.dim.coordination': '配位数',
+  'crystal.t.compareQuiz.dim.spaceGroup': '空间群',
+  'crystal.t.compareQuiz.dim.structuralUnit': '结构基元',
+  'crystal.t.compareQuiz.dim.crystalSystem': '晶系',
+  'crystal.t.compareQuiz.needTwo': '需要两个晶体 id（a 与 b）——对比题问的是两块晶体，缺一块就没有"分别是什么"可言',
+  'crystal.t.compareQuiz.same': 'a 与 b 是同一块晶体（{p1}），没有可对比的内容；请换另一块晶体',
+  'crystal.t.compareQuiz.noLoader': '对比题需要 loadData（晶体数据加载函数），当前引擎没有拿到',
+  'crystal.t.compareQuiz.noData': '找不到晶体数据：{p1}。请先用 listCrystals 核对 id，不要编造',
+  'crystal.t.compareQuiz.noDiff': '这两块晶体在可出题的维度上没有差异（点阵型式、配位数、空间群、结构基元、晶系都相同），换一对晶体试试',
+  'crystal.t.compareQuiz.selfcheck': '对比题自校验未通过：{p1}',
+  'crystal.t.teach-tools.compareInstruction': '对比题的题目卡已经显示给学生了（题干点明两块晶体与对比维度，4 个选项可点击）。请用**一句话**说明这道题在比什么，然后停下来等学生作答；**不要**在文字里重复题干与选项，**不要**提示答案，也不要自己判分——学生点选后由 checkAnswer 本地判定。',
+
   // ★ 用户报「NaCl 演示打开了八面体空隙」：拒绝时给出正确的替代演示。
   'crystal.t.facade.4': '当前是 {p1}：它不是最密堆积，没有 {p2} 的可显示数据，打开也不会有内容。'
     + '想看 Cl⁻ 的八面体空隙，请用「并排对比」：一侧放 NaCl、另一侧放 Cu（fcc），两侧都关掉化学键，'
@@ -108,6 +132,25 @@ export const en = Object.assign({
   'crystal.t.ui.9': 'Your answer: {p1}',
   'crystal.t.ui.10': 'Key points: {p1}',
 
+  'crystal.t.compareQuiz.stem': 'What are the {dim} of {a} and {b} respectively?',
+  'crystal.t.compareQuiz.option': 'A is {a}; B is {b}',
+  'crystal.t.compareQuiz.optionPlain': 'A: {a}; B: {b}',
+  'crystal.t.compareQuiz.optionColon': 'A — {a}; B — {b}',
+  'crystal.t.compareQuiz.optionFallback': 'A is {a}; B is {b} (variant {n})',
+  'crystal.t.compareQuiz.explain': 'The {dim} of {a} is “{av}”, and that of {b} is “{bv}” — the two differ.',
+  'crystal.t.compareQuiz.dim.latticeType': 'lattice type',
+  'crystal.t.compareQuiz.dim.coordination': 'coordination number',
+  'crystal.t.compareQuiz.dim.spaceGroup': 'space group',
+  'crystal.t.compareQuiz.dim.structuralUnit': 'structural unit',
+  'crystal.t.compareQuiz.dim.crystalSystem': 'crystal system',
+  'crystal.t.compareQuiz.needTwo': 'Two crystal ids are required (a and b) — a comparison question needs both crystals',
+  'crystal.t.compareQuiz.same': 'a and b are the same crystal ({p1}); there is nothing to compare — use a different crystal',
+  'crystal.t.compareQuiz.noLoader': 'A comparison question needs loadData (the crystal-data loader), which this engine did not receive',
+  'crystal.t.compareQuiz.noData': 'No crystal data found for {p1}. Check the id with listCrystals; do not invent ids',
+  'crystal.t.compareQuiz.noDiff': 'These two crystals have no difference on a dimension we can ask about (lattice type, coordination number, space group, structural unit and crystal system are all identical) — try another pair',
+  'crystal.t.compareQuiz.selfcheck': 'Comparison question failed self-check: {p1}',
+  'crystal.t.teach-tools.compareInstruction': 'The comparison question card is already shown to the student (the stem names both crystals and the dimension; the 4 options are clickable). Say in **one sentence** what this question compares, then stop and wait for the student; do **not** repeat the stem or options, do **not** hint at the answer, and do not mark it yourself — checkAnswer marks it locally after the student clicks.',
+
   'crystal.t.facade.4': 'Current crystal: {p1}. It is not a closest-packed structure and has no data for {p2}; '
     + 'opening that layer would show nothing. To show the Cl⁻ octahedral voids, use "Compare side by side": '
     + 'NaCl on one side, Cu (fcc) on the other, turn bonds off on both sides, and open octahedral voids on the Cu side — '
@@ -138,6 +181,12 @@ export const text = Object.assign({
     '() => Set<layer name>: layers that must not be opened while a practice question is unanswered. ★ When absent there is **no such gate** — deliberately: it is not a "capability" but a discipline the host chooses to impose. The host should know, however, that without it there is no structural protection (prompts do not stop the model).',
   '晶体索引（crystalIndex：[{id, name, ...}]）。模块用它校验 id 合法性、生成 id 清单（listIds）。缺了它，openCrystal 会把每一个 id 都判为「未知」，模块看起来在跑，其实一句都答不上来。':
     'The crystal index (crystalIndex: [{id, name, ...}]). The module uses it to validate ids and to build the id list (listIds). Without it, openCrystal judges every id "unknown": the module looks like it is running but cannot answer a single question.',
+  // ★ 工具参数描述（generateCompareQuiz 的 a / b）——同样会发给模型。
+  '第一块晶体的 id（如 csCl）': 'the first crystal id (e.g. csCl)',
+  '第二块晶体的 id（如 bcc）': 'the second crystal id (e.g. bcc)',
+  // ★ 工具描述（teach-tools.js 的 generateCompareQuiz）——它会发给模型，必须双语。
+  '用于学生要一道**两块晶体对比**的题（如「出一道 CsCl 和 α-Fe 对比的题目」）。程序会挑一个两块晶体**确实不同**的维度（点阵型式 > 配位数 > 空间群 > 结构基元 > 晶系），问「分别是什么」。**返回的题目不含答案**——答案已由程序算定并冻结在本地，你无法看到它，也不要猜测。请把题干与 4 个选项原样呈现给学生，等学生作答后调用 checkAnswer 判分。a、b 必须是 listCrystals 里真实存在的两个不同 id，禁止编造。':
+    'Use this when the student asks for a **two-crystal comparison** question (e.g. "give me a question comparing CsCl and α-Fe"). The program picks a dimension on which the two crystals **really differ** (lattice type > coordination number > space group > structural unit > crystal system) and asks "what is each?" **The returned question contains no answer** — the answer has been computed in code and frozen locally; you cannot see it, so do not guess. Present the stem and the 4 options exactly as given, then wait for the student; after they answer, call checkAnswer to mark it. a and b must be two different ids that really exist in listCrystals — never invent them.',
   '答案已由程序算定并冻结在本地。请把题干与 4 个选项原样呈现给学生，**不要猜测或提示答案**；学生作答后调用 checkAnswer({questionId, chosenIndex})，判定与解析由本地完成。★ questionView 可以下发作「题境演示」（它只切晶体、开原子与线框）；但**作答前不得打开对称元素 / 空隙 / 点阵点 / 辅助几何等图层**——那会让学生从画面上直接读出答案，等于泄题。':
     'The answer has been computed in code and frozen locally. Present the stem and the 4 options to the student exactly as given — **do not guess or hint at the answer**; once the student answers, call checkAnswer({questionId, chosenIndex}) and the marking and explanation are done locally. ★ questionView may be sent as a "question-setting demonstration" (it only switches crystal and shows atoms and bonds); but **before the student answers you must not open layers such as symmetry elements / interstices / lattice points / auxiliary geometry** — that would let them read the answer straight off the screen, which gives it away.',
   // ★ 周期表分区的位置表标签（`periodic-layout.js` 的 PERIODIC_ROW_LABELS）

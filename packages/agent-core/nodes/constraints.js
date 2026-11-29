@@ -404,6 +404,8 @@ export const NODES = {
  *        { read: [...], query: [...], hand: [...], teach: [...] }
  * @param {Object} [roles] 当前模块的**角色映射**，形如
  *        { quizGen: 'generateQuiz', learningEvent: 'recordLearningEvent' }。
+ *        值也可以是**工具名数组**（如 crystal 的
+ *        `quizGen: ['generateQuiz', 'generateCompareQuiz']`），表示同一意图对应多个工具。
  *        ★ 必须传**当前模块那一份**，不能传所有模块的并集——角色是每模块各自的绑定，
  *          并集会让 A 模块的角色解析出 B 模块的工具名。
  * @returns {string[]} 该节点可调用的工具名列表
@@ -429,9 +431,18 @@ export function resolveTools(nodeName, moduleTools = {}, roles = {}) {
 
   // 2. 按**角色**取（节点说"我要一个出题工具"，模块说"我那叫 generateQuestion"）。
   //    模块未声明该角色时**跳过**——那是"这个模块没有这个能力"，不是错误。
+  //
+  // ★ 一个角色可以绑**一组**工具（`quizGen: ['generateQuiz', 'generateCompareQuiz']`）：
+  //   同一种意图（"出题"）在晶体模块里对应两种题型，若只允许绑一个名字，就只能
+  //   再发明一个角色、再改一次节点表——而那正是"角色"这一层要消灭的模块专名问题。
+  //   ★ 数组元素会逐个加入；不是数组时按原来的单名字处理（向后兼容，orbit/symmetry
+  //     的角色映射仍是字符串）。
   for (const r of node.roles || []) {
-    const toolName = roles[r];
-    if (toolName) granted.add(toolName);
+    const bound = roles[r];
+    if (!bound) continue;
+    for (const toolName of (Array.isArray(bound) ? bound : [bound])) {
+      if (toolName) granted.add(toolName);
+    }
   }
 
   // 3. 额外允许（现在只用于**中枢工具**，如 declareIntent）

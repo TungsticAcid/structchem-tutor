@@ -66,7 +66,9 @@ export default {
      * 缺注入时对应的那几个会如实为空——而声明必须与"注入了什么"一致，
      * 自检 ⑤-3 会从**模块实现**反向核对（不再靠手抄）。
      */
-    teach: ['generateQuiz', 'checkAnswer', 'diagnoseError', 'recordLearningEvent',
+    // ★ `generateCompareQuiz` 与 `generateQuiz` 同属"出题"这一角色（quiz 节点可见）；
+    //   它必须在这里声明，否则 selftest 的"实现了必须声明"会报漏（模型也看不到它）。
+    teach: ['generateQuiz', 'generateCompareQuiz', 'checkAnswer', 'diagnoseError', 'recordLearningEvent',
             'generateVariant', 'startFeynmanCheck', 'evaluateFeynman', 'recommendNext'],
   },
 
