@@ -1355,7 +1355,7 @@ panel = createPanel({
      *     "这道题为什么选错""再讲讲这题"都**不**命中（它们问的是已有题，不是要新题）。
      */
     const text0 = String(text || '')
-    const wantsQuiz = /(出|来|换|加)\s*(一|两|几)?\s*道?[^，。！？]{0,10}题|考考我|考我|做题|练习一下/.test(text0)
+    const wantsQuiz = /(出|来|换|加|再)\s*(一|两|几)?\s*道?[^。！？]{0,24}题|考考我|考我|做题|练习一下/.test(text0)
     const prevNode = app.node
     if (wantsQuiz && prevNode !== 'quiz') {
       try { app.setNode('quiz') } catch (e) { /* 切不过去就按原节点走 */ }
