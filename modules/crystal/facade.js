@@ -311,16 +311,16 @@ export function createCrystalFacade(opts = {}) {
         }))
         return
       case 'setLayer':
-        view.setProps({ [LAYER_PROPS[p.layer]]: p.visible })
+        view.setProps({ [LAYER_PROPS[p.layer]]: p.visible }, { side: p.side })
         return
       case 'setLayers': {
         const patch = {}
         for (const [friendly, visible] of Object.entries(p.layers)) patch[LAYER_PROPS[friendly]] = visible
-        view.setProps(patch)
+        view.setProps(patch, { side: p.side })
         return
       }
       case 'resetLayers':
-        view.setProps(baseLayerPatch())
+        view.setProps(baseLayerPatch(), { side: p.side })
         return
       case 'setView':
         view.setView(p.direction)
@@ -329,7 +329,7 @@ export function createCrystalFacade(opts = {}) {
         view.resetView()
         return
       case 'setCellDisplayMode':
-        view.setProps({ cellDisplayMode: p.mode })
+        view.setProps({ cellDisplayMode: p.mode }, { side: p.side })
         return
       // "谁在顶点、谁在体心"——同一结构的等价画法，用来把要讲的那个离子放到体心
       case 'setEquivalentOrigin':
@@ -337,11 +337,11 @@ export function createCrystalFacade(opts = {}) {
         return
       case 'setAtomVisibility': {
         const cur = (view.getProps().atomVisibility) || {}
-        view.setProps({ atomVisibility: Object.assign({}, cur, { [p.element]: p.visible }) })
+        view.setProps({ atomVisibility: Object.assign({}, cur, { [p.element]: p.visible }) }, { side: p.side })
         return
       }
       case 'setAppearance':
-        view.setProps(Object.assign({}, p))
+        view.setProps(Object.assign({}, p), { side: p.side })
         return
       case 'highlightAtoms':
         // ★ 空数组 ⇒ null（取消全部高亮）。视图侧约定：null/[] 都表示"没有高亮"，

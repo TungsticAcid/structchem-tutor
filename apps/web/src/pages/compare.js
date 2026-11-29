@@ -83,7 +83,7 @@ export class ComparePage {
       rightShowAuxiliaryFace: false, rightAtomScale: 1.0, rightOpacity: 0.0,
       rightCellDisplayMode: 'conventional', rightEquivalentIndex: 0, rightFractionalShift: [0,0,0],
       auxiliaryLineAboveAtoms: false, depthFog: false, equivalentSettings: [],
-      partialAtoms: false,
+      partialAtoms: false, leftPartialAtoms: false, rightPartialAtoms: false,
       // ★ 高亮元素（两侧共享）：由智能体的 highlightAtoms 动作设置，见 applyIntent。
       //   各画布按元素符号匹配点亮自己含有的元素（"高亮 Na 和 Cs"左亮 Na、右亮 Cs）。
       highlightElements: null,
@@ -278,6 +278,7 @@ export class ComparePage {
       opacity: s[pre + 'Opacity'],
       stickRadius: s[pre + 'StickRadius'],
       cellDisplayMode: s[pre + 'CellDisplayMode'],
+      partialAtoms: s[pre + 'PartialAtoms'],
       atomVisibility: Object.assign({}, s[pre + 'AtomVisibility'] || {}),
     }
   }
@@ -899,7 +900,7 @@ export class ComparePage {
       atomScale: s[side + 'AtomScale'], opacity: s[side + 'Opacity'],
       cellDisplayMode: s[side + 'CellDisplayMode'],
       fractionalShift: s[side + 'FractionalShift'],
-      partialAtoms: s.partialAtoms,
+      partialAtoms: s[side + 'PartialAtoms'],
       lightConfig: s.lightConfig,
       atomVisibility: s[side + 'AtomVisibility'],
       showAtomLabels: s[side + 'ShowAtomLabels'],
@@ -1306,6 +1307,8 @@ export class ComparePage {
         s[cpSide + 'AtomVisibility'] = vis
       } else if (cpAct === 'partialAtoms') {
         s.partialAtoms = !s.partialAtoms
+        s.leftPartialAtoms = s.partialAtoms
+        s.rightPartialAtoms = s.partialAtoms
       }
       // 增量更新画布（不销毁重建，由 setProps 智能处理）
       this._updateCanvases()

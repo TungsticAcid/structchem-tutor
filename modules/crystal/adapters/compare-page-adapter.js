@@ -44,9 +44,11 @@ export function createComparePageAdapter(page) {
     'showBonds', 'showAxes', 'showLatticePoints', 'showAtomLabels', 'showHydrogenBonds',
     'showAuxiliaryBody', 'showAuxiliaryFace',
     'atomScale', 'stickRadius', 'opacity', 'cellDisplayMode', 'atomVisibility',
+    // ★ 晶胞裁剪（2026-11-29）：viewer 早就实现了，这里只是允许它进对比页
+    'partialAtoms',
   ])
 
-  function setProps(patch) {
+  function setProps(patch, opts) {
     if (!patch || typeof patch !== 'object') return
     if (patch.highlightElements !== undefined) {
       page.applyIntent({ kind: 'highlight', elements: patch.highlightElements })
@@ -75,8 +77,18 @@ export function createComparePageAdapter(page) {
       rest[k] = v
     }
     if (Object.keys(rest).length) {
-      page.applySideProps('left', rest)
-      page.applySideProps('right', rest)
+      /**
+       * ★★ 2026-11-29（用户：对比模式下要能"对两侧都进行相应操作"）：
+       *   opts.side = left / right 时**只改那一侧**；both（默认）才两侧同改。
+       *   原先这里写死"两侧同改"，于是"右边 Cu 打开八面体空隙"根本表达不出来。
+       */
+      const side = (opts && opts.side) || 'both'
+      if (side === 'left') page.applySideProps('left', rest)
+      else if (side === 'right') page.applySideProps('right', rest)
+      else {
+        page.applySideProps('left', rest)
+        page.applySideProps('right', rest)
+      }
     }
   }
 

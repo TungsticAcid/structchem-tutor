@@ -83,7 +83,9 @@ export function createViewerPageAdapter(page) {
    * ★ 只经 `page.applyIntent()`：那是"用户操作"走的同一条通路。
    *   **不要**在这里直接写 `page._canvasComponent.setProps()`——那会绕过控件同步。
    */
-  function setProps(patch) {
+  function setProps(patch, opts) {
+    // ★ 2026-11-29：单视图没有"侧别"，opts.side 忽略即可（对比页才用得上）
+    void opts
     if (!patch || typeof patch !== 'object') return
 
     // 晶体切换优先（换了晶体，其余属性的语义可能随之变化）

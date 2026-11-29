@@ -12,6 +12,7 @@
  *   3. 参数越界与编造 id 必须被**程序拒绝**，而不是靠提示词约束
  */
 import { createCrystalFacade } from '../facade.js'
+import { createComparePageAdapter } from '../adapters/compare-page-adapter.js'
 import { readFileSync } from 'node:fs'
 import { validate, listActions, LAYER_PROPS } from '../actions.js'
 import { assertModuleContract } from '../../../packages/module-contract/index.js'
@@ -673,6 +674,53 @@ section('逐元素配色的周期表布局（位置表与元素表必须逐符�
 }
 
 // ============================================================================
+// ---------------------------------------------------------------------------
+console.log('【⑨ 晶胞裁剪 + 逐侧操作】')
+// ---------------------------------------------------------------------------
+{
+  const v = validate('setLayer', { layer: 'partialAtoms', visible: true })
+  check('晶胞裁剪是合法图层（side 默认 both）',
+    !!v && !v.err && v.params.layer === 'partialAtoms' && v.params.side === 'both', JSON.stringify(v))
+
+  const view = mkView()
+  const F = createCrystalFacade({ view, catalog: CATALOG })
+  const r = F.applyActions([{ action: 'setLayer', params: { layer: 'partialAtoms', visible: true } }])
+  check('setLayer(partialAtoms) 下发成功', !!r && r.ok !== false, JSON.stringify(r).slice(0, 120))
+  check('视图收到 partialAtoms=true（viewer 早已实现该属性）', view.props.partialAtoms === true)
+  check('快照的 layersOn 如实反映晶胞裁剪', F.getSnapshot().layersOn.indexOf('partialAtoms') >= 0,
+    JSON.stringify(F.getSnapshot().layersOn))
+
+  const view2 = mkView()
+  const F2 = createCrystalFacade({ view: view2, catalog: CATALOG })
+  const seen = []
+  view2.setProps = (patch, opts) => { seen.push({ patch, opts }) }
+  F2.applyActions([{ action: 'setLayer', params: { layer: 'octahedral', visible: true, side: 'right' } }])
+  check('★ side 被传到 setProps 第二参（对比页据此只改右侧）',
+    seen.length === 1 && seen[0].opts && seen[0].opts.side === 'right', JSON.stringify(seen))
+
+  const bad = validate('setLayer', { layer: 'atoms', visible: true, side: 'middle' })
+  check('非法 side（middle）被拒绝，而不是静默当 both', !!bad && !!bad.err, JSON.stringify(bad))
+
+  const applied = []
+  const fakePage = {
+    _leftCanvas: null,
+    getViewProps: () => ({ crystalId: 'naCl', sides: null }),
+    applyIntent: () => {},
+    applySideProps: (side, patch) => { applied.push({ side, patch }); return true },
+    openCompareWith: () => {},
+  }
+  const ad = createComparePageAdapter(fakePage)
+  ad.setProps({ showOctahedral: true }, { side: 'right' })
+  check('对比页 side=right → 只改右侧', applied.length === 1 && applied[0].side === 'right', JSON.stringify(applied))
+  applied.length = 0
+  ad.setProps({ partialAtoms: true }, { side: 'left' })
+  check('对比页 side=left 时晶胞裁剪只作用左侧',
+    applied.length === 1 && applied[0].side === 'left' && applied[0].patch.partialAtoms === true, JSON.stringify(applied))
+  applied.length = 0
+  ad.setProps({ showOctahedral: true })
+  check('不带 side 时仍然两侧同改（向后兼容）', applied.length === 2, JSON.stringify(applied))
+}
+
 console.log(`\n${'═'.repeat(60)}`)
 console.log(`test-crystal-module 结果：通过 ${pass} 项，失败 ${fail} 项`)
 console.log('═'.repeat(60))

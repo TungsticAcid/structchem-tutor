@@ -145,7 +145,12 @@ function createLazyView() {
       const a = getCrystalAdapter()
       return a ? a.getProps() : EMPTY_PROPS
     },
-    setProps: (p) => requireAdapter().setProps(p),
+    /**
+     * ★★ 2026-11-29：**第二个参数必须透传**。
+     *   对比模式下 `opts.side`（left/right）决定"只改哪一侧"，而这里是所有晶体动作的
+     *   必经代理 —— 只把 patch 传给适配器，side 就丢在这里了，表现是"想改右侧却两侧都变"。
+     */
+    setProps: (p, opts) => requireAdapter().setProps(p, opts),
     setView: (d) => requireAdapter().setView(d),
     resetView: () => requireAdapter().resetView(),
     getViewState: () => {

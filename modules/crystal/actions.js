@@ -32,6 +32,8 @@ export const LAYER_PROPS = {
   atomLabels: 'showAtomLabels',
   hydrogenBonds: 'showHydrogenBonds',
   latticePoints: 'showLatticePoints',
+  /** ★ 晶胞裁剪：viewer-canvas 早就实现了（partialAtoms + 裁剪面 cap），只是没进动作词汇表 */
+  partialAtoms: 'partialAtoms',
 }
 
 /** 图层短标签（面板按钮用）。与 LAYER_NOTES 的区别：这里是按钮上的两三个字，
@@ -60,6 +62,7 @@ export const LAYER_LABELS = {
   atomLabels: '原子标签',
   hydrogenBonds: '氢键',
   latticePoints: '点阵型式',
+  partialAtoms: '晶胞裁剪',
 }
 
 /** 图层的教学含义（写进词汇表给模型看，也用于设置面板的说明） */
@@ -79,6 +82,7 @@ export const LAYER_NOTES = {
   atomLabels: '原子标签',
   hydrogenBonds: '氢键',
   latticePoints: '点阵型式（打开后隐藏原子、只显示点阵）',
+  partialAtoms: '晶胞裁剪（只保留落在本晶胞内的那部分：顶点变 1/8 球、面心变 1/2 球，数原子时一眼看清八个顶点怎么合成一个）',
 }
 
 /** 预置视角（ViewerCanvas.setView 支持的方向）。★ 这些英文名是**动作参数值**，
@@ -137,18 +141,21 @@ export const VOCAB = {
     group: '图层',
     desc: '开关一个图层（原子、化学键、空隙、对称元素、点阵点…）',
     params: { layer: Object.keys(LAYER_PROPS).join('|'), visible: 'boolean' },
+    side: '可选：对比页里改哪一侧——left（左）/ right（右）/ both（两侧，默认）。单视图忽略它',
   },
   setLayers: {
     label: '批量切换图层',
     group: '图层',
     desc: '一次开关多个图层（只改列出的键，未列出的保持原状；演示开始应先 resetLayers 建基线）',
     params: { layers: '{ [layer]: boolean }' },
+    side: '可选：对比页里改哪一侧——left（左）/ right（右）/ both（两侧，默认）。单视图忽略它',
   },
   resetLayers: {
     label: '重置图层',
     group: '图层',
     desc: '恢复干净教学基线：关掉空隙/对称元素/点阵点/标签/辅助几何，只留原子、晶胞线框与晶轴；演示开始先调它，避免继承上一画面的特殊图层',
     params: {},
+    side: '可选：对比页里改哪一侧——left（左）/ right（右）/ both（两侧，默认）。单视图忽略它',
   },
   setView: {
     label: '切换视角',
@@ -167,6 +174,7 @@ export const VOCAB = {
     group: '结构',
     desc: '切换惯用晶胞 / 原胞',
     params: { mode: CELL_MODES.join('|') },
+    side: '可选：对比页里改哪一侧——left（左）/ right（右）/ both（两侧，默认）。单视图忽略它',
   },
   setAtomVisibility: {
     label: '按元素显隐',
@@ -240,7 +248,7 @@ export const VOCAB = {
  *                      —— id 必须来自上游工具的原值，禁止编造（descriptor 的禁令）
  * @returns {{params: Object} | {err: string}}
  */
-export function validate(name, p, ctx = {}) {
+function validateInner(name, p, ctx = {}) {
   p = p || {}
   switch (name) {
     case 'loadCrystal': {
@@ -509,7 +517,28 @@ export function describeAction(name, params, opts = {}) {
     default:
       return null
   }
-  return detail ? t('crystal.t.actions.describe', { p1: label, p2: detail }) : label
+  /**
+   * ★ side：对比页里"只改右侧"这件事必须在气泡上看得见 —— 否则学生以为两侧都变了。
+   */
+  const sideTxt = p.side === 'left' ? t('crystal.t.actions.sideLeft')
+    : p.side === 'right' ? t('crystal.t.actions.sideRight') : ''
+  const detail2 = sideTxt ? (detail + sideTxt) : detail
+  return detail2 ? t('crystal.t.actions.describe', { p1: label, p2: detail2 }) : label
+}
+
+/**
+ * ★ 2026-11-29：side 是**跨动作**参数（对比页里改哪一侧：left / right / both）。
+ * 在入口统一归一化并塞进 params，各 case 只关心自己的业务参数。
+ * 未知取值**直接拒绝**——若静默按 both 处理，"想改右侧却改了两侧"这类错误没有任何反馈。
+ */
+export function validate(name, p, ctx) {
+  const side = (p && p.side != null) ? String(p.side) : 'both'
+  if (['left', 'right', 'both'].indexOf(side) < 0) {
+    return { err: 'side 只能是 left / right / both（对比页里指定改哪一侧）' }
+  }
+  const r = validateInner(name, p, ctx)
+  if (r && r.params) r.params.side = side
+  return r
 }
 
 export default { VOCAB, LAYER_PROPS, LAYER_LABELS, LAYER_NOTES, VIEW_DIRECTIONS, VIEW_LABELS, CELL_MODES, CELL_MODE_LABELS, APPEARANCE_RANGES, validate, listActions, labels, layerPhrase, layersPhrase, describeAction }

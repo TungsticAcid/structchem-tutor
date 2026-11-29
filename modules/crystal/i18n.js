@@ -220,6 +220,15 @@ export const text = Object.assign({
   // 这条是 assertPresetInvariants 的诊断文案（测试用），登记进本区以保持覆盖率 100%
   '旁白里出现了图层参数名：': 'the narration contains a layer parameter id:',
   '透明度': 'Opacity',
+  // ---- 晶胞裁剪（2026-11-29：viewer 早就有 partialAtoms，缺的只是动作词汇与文案）----
+  '晶胞裁剪': 'Clip to the cell',
+  '晶胞裁剪（只保留落在本晶胞内的那部分：顶点变 1/8 球、面心变 1/2 球，数原子时一眼看清八个顶点怎么合成一个）':
+    'Clip to the cell (keep only the part inside this cell: a corner atom becomes 1/8 of a sphere, '
+    + 'a face atom 1/2, so it is obvious how eight corners add up to one atom)',
+  '可选：对比页里改哪一侧——left（左）/ right（右）/ both（两侧，默认）。单视图忽略它':
+    'Optional, compare view only: which side to change — left / right / both (default). Ignored in a single view',
+  'side 只能是 left / right / both（对比页里指定改哪一侧）':
+    'side must be left / right / both (which side to change in the compare view)',
   // ---- E-UNC：错项没有登记错因时的通用诊断（2026-12-02）----
   '未归类的错解（按通用诊断处理）': 'Unclassified wrong answer (handled with the generic diagnosis)',
   '这道题的错项没有登记具体错因——说明错误不在"典型误区"里，需要回到结构本身重看一遍':
