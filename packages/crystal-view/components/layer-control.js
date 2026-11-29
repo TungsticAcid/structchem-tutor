@@ -273,8 +273,8 @@ ${LAYER_CONTROL_BASE_CSS}
     <div class="control-section">
       <span class="section-title">显示模型</span>
       <div class="model-selector">
-        <div class="model-option ${p.modelType === 'cpk' ? 'active' : ''}" data-type="cpk" data-action="onModelTypeTap">CPK</div>
-        <div class="model-option ${p.modelType === 'ballStick' ? 'active' : ''}" data-type="ballStick" data-action="onModelTypeTap">球棍</div>
+        <div class="model-option ${(p.partialAtoms ? 'cpk' : p.modelType) === 'cpk' ? 'active' : ''}" data-type="cpk" data-action="onModelTypeTap">CPK</div>
+        <div class="model-option ${!p.partialAtoms && p.modelType === 'ballStick' ? 'active' : ''} ${p.partialAtoms ? 'disabled' : ''}" data-type="ballStick" data-action="onModelTypeTap">球棍</div>
       </div>
     </div>`
 
@@ -334,6 +334,7 @@ ${LAYER_CONTROL_BASE_CSS}
     let clipHtml = ''
     if (p.isOrthogonalCell && !p.isMolecularCrystal) {
       clipHtml = this._toggleRow('晶胞裁剪', 'partialAtoms', p.partialAtoms, '#4285F4')
+        + (p.partialAtoms ? '<div class="control-hint">裁剪时按空间填充（CPK）显示：只有真实半径才看得出顶点只占 1/8</div>' : '')
     }
 
     return `

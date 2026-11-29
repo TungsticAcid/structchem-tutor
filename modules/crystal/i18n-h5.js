@@ -499,6 +499,8 @@ export const text = {
   '显示在原子上方': 'Draw above the atoms',
   '变换晶胞原点': 'Change cell origin',
   '晶胞裁剪': 'Clip cell',
+  '裁剪时按空间填充（CPK）显示：只有真实半径才看得出顶点只占 1/8':
+    'While clipping, atoms are drawn space-filling (CPK): only with real radii can you see that a corner atom contributes just 1/8',
   '晶体信息': 'Crystal information',
   '图层显示': 'Layers',
   '原子': 'Atoms',

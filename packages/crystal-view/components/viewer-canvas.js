@@ -551,7 +551,15 @@ export class ViewerCanvas {
       this._clearCrystalGroup()
 
       const options = {
-        modelType: this._modelType,
+        /**
+         * ★★ 2026-12-03（用户："晶胞裁剪要在 CPK 模型下使用"）：
+         *   裁剪显示的是"落在本晶胞里的那部分球"。球棍模型里球被缩小、又插着杆子，
+         *   切出来是半截球加断杆，反而看不清"八个顶点合成一个"；CPK 的真实半径下，
+         *   顶点球正好被切掉 7/8 —— 这才是裁剪要给学生看的东西。
+         *   ⇒ 裁剪开启时**这一次建模**用 CPK；关掉后回到用户选的模型。
+         *   ★ 不改 this._modelType：那会把用户的选择也改掉。
+         */
+        modelType: this._partialAtoms ? 'cpk' : this._modelType,
         atomScale: this._atomScale,
         stickRadius: this._stickRadius,
         cellDisplayMode: this._cellDisplayMode,
