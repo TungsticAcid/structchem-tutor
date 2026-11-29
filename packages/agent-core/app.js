@@ -660,7 +660,21 @@ export function createAgentApp(opts = {}) {
        *     上一版把 loadCrystal 写死、于是漏掉 openCompareView 的原因）。
        */
       if (typeof opts.ensureModuleReady === 'function') {
-        try { await opts.ensureModuleReady(targetId, step) } catch (e) { /* 宿主失败：按原样继续，下面会如实报错 */ }
+        let ready = true
+        try {
+          // ★ `false` 是宿主的明确回答："页面没切过去"。
+          const r = await opts.ensureModuleReady(targetId, step)
+          if (r === false) ready = false
+        } catch (e) { /* 宿主失败：按原样继续，下面会如实报错 */ }
+        if (!ready) {
+          /**
+           * ★★ 2026-12-04（用户："演示切不到对比页时，旁白还在继续念"）：
+           *   宿主明确回 false 表示"页面没就绪"。此前这里把返回值丢掉、继续执行，
+           *   于是动作可能落到**旧页面**上并返回 ok —— 画面没换、步骤却记成功，
+           *   旁白自然继续念。现在如实失败，面板会标「未执行」。
+           */
+          return { ok: false, error: t('agent.storyboard.pageNotReady') }
+        }
         m = modules.get(targetId) || m
       }
       const r = m.facade.applyActions(acts)

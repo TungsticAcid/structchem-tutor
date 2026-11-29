@@ -128,7 +128,22 @@ export function buildCrystalScene(crystalData, THREE, options = {}) {
 
   // 原子名称标签（始终构建，通过 visible 控制显示）
   groups.atomLabels = buildAtomLabels(atoms, crystalData.lattice, THREE, { sizeFactor, atomScale, opacity })
-  if (groups.atomLabels) contentGroup.add(groups.atomLabels)
+  if (groups.atomLabels) {
+    contentGroup.add(groups.atomLabels)
+    /**
+     * ★★ 2026-12-04（用户："标签会被球壳挡住，却不会被晶胞裁剪截面挡住"）：
+     *   标签是 Sprite，用**每个元素共享一个** SpriteMaterial（见 buildAtomLabels）。
+     *   之前这些材质没有进 `clipMaterials`，于是晶胞裁剪只作用于原子球与 cap ——
+     *   被切掉的那部分空间里的标签照常画出来。
+     *   ⇒ 这里把共享的标签材质并入 `clipMaterials`，由下面那次 applyWorldClipPlanes
+     *     统一写入世界空间平面；**不是**每个 sprite 各建一份平面数组，也不会每帧重算。
+     *   ★ 必须在 applyWorldClipPlanes **之前**加入，否则这一轮它们的裁剪平面是空的
+     *     （与 cap 那次"建得晚"是同一个坑，见下方 cap 的注释）。
+     */
+    if (doPerAtomClipping && groups.atomLabels.userData.materials) {
+      groups.atoms.userData.clipMaterials.push(...Object.values(groups.atomLabels.userData.materials))
+    }
+  }
 
   // 世界空间裁剪：存储晶体笛卡尔原始平面和偏移，旋转时更新共享材质
   if (doPerAtomClipping) {
@@ -1123,6 +1138,15 @@ function buildClippingCaps(atomGroups, lattice, THREE, sizeFactor, atomScale, cl
 
         const capGeom = new THREE.CircleGeometry(capR, 16)
         const capMesh = new THREE.Mesh(capGeom, capMat)
+        /**
+         * ★★ 2026-12-04（用户："先把 Cl⁻ 隐去之后仍然出现薄片"）：
+         *   cap 是**按元素共享材质**的独立 Mesh，原先没有 `_element` 标记 ——
+         *   而 `_updateVisibility` 的按元素显隐只遍历了原子 Mesh 与标签 Sprite，
+         *   cap 不在其中。于是隐藏 Cl 之后，Cl 的切面圆片仍留在画面里：
+         *   绿蓝两色的薄片（Na 在棱上也被切，所以蓝的也有）。
+         *   ⇒ 每个 cap 带上来源元素，由可见性层一并处理。
+         */
+        capMesh._element = atomGroup.element
 
         // 沿法向（朝胞内）挪 0.02：既防与球面 z-fighting，又保证它落在胞内不被自己裁掉
         capMesh.position.copy(_center).addScaledVector(plane.normal, -dist + 0.02)
@@ -1362,6 +1386,8 @@ function buildAtomLabels(atomGroups, lattice, THREE, options = {}) {
     }
   }
 
+  // 供 buildCrystalScene 并入原子组的 clipMaterials（晶胞裁剪时标签也要被同一套平面裁）
+  group.userData.materials = elementMaterials
   return group
 }
 

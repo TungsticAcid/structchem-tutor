@@ -2466,6 +2466,14 @@ console.log(`\n${'═'.repeat(60)}`)
       /demoScriptId: script\.id,[\s\S]{0,200}?actions: script\.steps\.map/.test(appCode))
     check('④ replayDemo 回执也带 steps',
       /const rec = ctx\.storyboard\.getDemo[\s\S]{0,200}?actions: \(\(rec && rec\.steps\)/.test(appCode))
+    /**
+     * ★★ 2026-12-04（用户："演示切不到对比页时，旁白还在继续念"）：
+     *   宿主 `ensureModuleReady` 明确回 false 表示"页面没切过去"。此前被丢掉、
+     *   继续执行 ⇒ 动作落到旧页面且返回 ok，步骤记成功、旁白继续念。
+     *   这里守住"false ⇒ 该步如实失败"。
+     */
+    check('⑤ 页面没就绪（ensureModuleReady=false）时该步如实失败，而不是落到旧页面记成功',
+      /const r = await opts\.ensureModuleReady\(targetId, step\)[\s\S]{0,220}?if \(r === false\) ready = false[\s\S]{0,500}?agent\.storyboard\.pageNotReady/.test(appCode))
   }
 
   // ─────────────────────────────────────────────────────────────────────────

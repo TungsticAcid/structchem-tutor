@@ -341,7 +341,20 @@ export function createCrystalFacade(opts = {}) {
         return
       }
       case 'setAppearance':
-        view.setProps(Object.assign({}, p), { side: p.side })
+        /**
+         * ★★ 2026-12-04（用户："演示跨到对比页后，后面两步 setAppearance 没执行"）：
+         *   `p` 里除了外观字段，还有**跨动作的 side**（见 actions.validate 的归一化）。
+         *   原先整包下发 `view.setProps(p)` ⇒ 对比页适配器把它当成未知视图属性而抛错
+         *   （"对比页暂不支持动作参数 side"），两步 setAppearance 全部失败。
+         *   ⇒ 只下发外观字段，side 走第二个参数（对比页据此决定改哪一侧）。
+         */
+        {
+          const patch = {}
+          for (const k of Object.keys(APPEARANCE_RANGES)) {
+            if (p[k] !== undefined) patch[k] = p[k]
+          }
+          view.setProps(patch, { side: p.side })
+        }
         return
       case 'highlightAtoms':
         // ★ 空数组 ⇒ null（取消全部高亮）。视图侧约定：null/[] 都表示"没有高亮"，
@@ -362,8 +375,16 @@ export function createCrystalFacade(opts = {}) {
         const props = (view.getProps && view.getProps()) || {}
         const cur = props.crystalId || ''
         const curB = props.crystalIdB || ''
-        // 已经在对比这两块（左右都一致）才算"目的已达成"；换成第三块仍要真的打开
-        if (p.a && cur && p.a === cur && (!p.b || !curB || p.b === curB)) return
+        /**
+         * ★★ 2026-12-04（用户："演示里的 openCompareView 没进对比页，后面几步还在单视图里"）：
+         *   原判据写的是 `(!p.b || !curB || p.b === curB)`。其中 `!curB` 的意思是
+         *   "右边还没有晶体"——那是**查看页**的特征，不是"已在目标对比页"。
+         *   于是从查看页（curB 为空）执行 `openCompareView({ a: 'naCl', b: 'fcc' })`
+         *   时被判成"目的已达成"直接 return：页面不跳、画面不动，而分镜把这一步记成成功、
+         *   旁白继续念"已经切到对比页"。这正是演示不能跨页的直接原因。
+         *   ⇒ 只有**右侧也确实是目标 b** 才算幂等。缺 `curB` 时必须真的去开对比。
+         */
+        if (p.a && cur && p.a === cur && (!p.b || p.b === curB)) return
         view.openCompareWith(p.b)
         return
       }

@@ -678,11 +678,12 @@ export class ViewerCanvas {
 
     if (s.groups.atoms) {
       s.groups.atoms.visible = showLP ? false : this._showAtoms
-      if (!showLP && this._atomVisibility && Object.keys(this._atomVisibility).length > 0) {
+      if (!showLP) {
         s.groups.atoms.traverse(child => {
           if (child.isMesh && child._element) {
             const elVis = this._atomVisibility[child._element]
-            if (elVis !== undefined) child.visible = elVis
+            // ★ 未登记的元素一律可见：这样"清空按元素显隐"时不会残留上一轮的 false
+            child.visible = elVis !== false
           }
         })
       }
@@ -699,17 +700,40 @@ export class ViewerCanvas {
       if (s.groups.auxiliaryLines.body) s.groups.auxiliaryLines.body.visible = this._showAuxiliaryBody
       if (s.groups.auxiliaryLines.face) s.groups.auxiliaryLines.face.visible = this._showAuxiliaryFace
     }
-    if (s.groups.clipCaps) s.groups.clipCaps.visible = showLP ? false : this._showAtoms
+    if (s.groups.clipCaps) {
+      s.groups.clipCaps.visible = showLP ? false : this._showAtoms
+      /**
+       * ★★ 2026-12-04（用户："先把 Cl⁻ 隐去之后仍然出现薄片"）：
+       *   裁剪面 cap 是独立 Mesh（每个被切的原子每个胞壁一个圆片），以前只跟着
+       *   `showAtoms` 总开关走，**不认按元素显隐**。隐藏 Cl⁻ 后原子球没了，
+       *   它的切面圆片却还留在原位 → 画面上就是"绿/蓝的极薄片"。
+       *   cap 现在带 `_element`（见 scene-builder 的 buildClippingCaps），这里与原子、
+       *   标签走同一套按元素可见性。✓ 未登记的元素一律可见，避免切回显示后残留隐藏状态。
+       */
+      if (!showLP) {
+        s.groups.clipCaps.traverse(child => {
+          if (child.isMesh && child._element) {
+            const elVis = this._atomVisibility[child._element]
+            child.visible = elVis !== false
+          }
+        })
+      }
+    }
     if (s.groups.crystalAxes) s.groups.crystalAxes.visible = this._showAxes
 
     if (s.groups.atomLabels) {
       const atomsVisible = showLP ? false : this._showAtoms
       s.groups.atomLabels.visible = showLP ? false : (atomsVisible && this._showAtomLabels)
+      /**
+       * ★ 与原子同一套按元素显隐：以前只在 `atomLabels.visible` 为真时遍历，且只在
+       *   `_atomVisibility` 非空时改——切回"全部显示"后可能残留上一轮的 false。
+       *   这里始终按当前登记值裁决；未登记的元素一律可见。
+       */
       if (s.groups.atomLabels.visible) {
         s.groups.atomLabels.traverse(child => {
           if (child.isSprite && child._element) {
             const elVis = this._atomVisibility[child._element]
-            if (elVis !== undefined) child.visible = elVis
+            child.visible = elVis !== false
           }
         })
       }

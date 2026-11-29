@@ -135,6 +135,7 @@ export const zh = {
   // ---- app.js 里给分镜引擎的两个回调（拒绝理由会回灌给模型） ----
   'agent.storyboard.unsupportedAction': '当前模块不支持动作：{name}',
   'agent.storyboard.noModule': '模块未激活',
+  'agent.storyboard.pageNotReady': '页面没有就绪（切换页面失败，这一步未执行）',
 
   // ==========================================================================
   // core/tool-registry.js —— 白名单拒绝与执行异常（都会回灌给模型）
@@ -613,6 +614,7 @@ export const en = {
   'agent.sb.restoreNoEffect': 'The restore had no effect (the view may have switched to another page)',
   'agent.storyboard.unsupportedAction': 'The current module does not support the action: {name}',
   'agent.storyboard.noModule': 'No module is active',
+  'agent.storyboard.pageNotReady': 'The page is not ready (the page switch failed, so this step was not executed)',
 
   // ==========================================================================
   // core/tool-registry.js

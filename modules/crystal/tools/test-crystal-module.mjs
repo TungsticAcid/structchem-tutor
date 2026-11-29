@@ -191,12 +191,29 @@ section('applyActions：校验在前、落到视图在后')
     // 幂等：宿主可能已经按这一步导航到同一个对比页，动作不该再"开一次"（对比页会拒绝）
     const viewD = mkView()
     viewD.props.crystalId = 'naCl'
+    viewD.props.crystalIdB = 'fcc'
     let opened = 0
     viewD.openCompareWith = () => { opened++ }
     const FD = createCrystalFacade({ view: viewD, catalog: CATALOG, loadData: () => ({}) })
     const again = FD.applyActions([{ action: 'openCompareView', params: { a: 'naCl', b: 'fcc' } }])
     check('已停在目标对比页时动作是幂等的（宿主已导航，就不再重复 openCompareWith）',
       again.ok === true && opened === 0, `ok=${again.ok} opened=${opened}`)
+
+    /**
+     * ★★ 2026-12-04（用户："演示播到 openCompareView 那一步没进对比页"）：
+     *   查看页只有 `crystalId`、没有 `crystalIdB`。原判据把"没有右侧"误当成
+     *   "已经在对比了"⇒ 直接 return、页面不跳，分镜却记成功。
+     *   这条守卫钉住：只有左侧 id 时**必须**真的调用 openCompareWith。
+     */
+    const viewOnlyA = mkView()
+    viewOnlyA.props.crystalId = 'naCl'
+    let openedFromViewer = 0
+    viewOnlyA.openCompareWith = (b) => { openedFromViewer++; viewOnlyA.lastB = b }
+    const FOnlyA = createCrystalFacade({ view: viewOnlyA, catalog: CATALOG, loadData: () => ({}) })
+    const fromViewer = FOnlyA.applyActions([{ action: 'openCompareView', params: { a: 'naCl', b: 'fcc' } }])
+    check('查看页（只有左侧晶体）上 openCompareView 必须真的开对比，不能被误判成幂等',
+      fromViewer.ok === true && openedFromViewer === 1 && viewOnlyA.lastB === 'fcc',
+      `ok=${fromViewer.ok} opened=${openedFromViewer} b=${viewOnlyA.lastB}`)
   }
 
   /**
@@ -722,6 +739,63 @@ console.log('【⑨ 晶胞裁剪 + 逐侧操作】')
   applied.length = 0
   ad.setProps({ showOctahedral: true })
   check('不带 side 时仍然两侧同改（向后兼容）', applied.length === 2, JSON.stringify(applied))
+
+  /**
+   * ★★ 2026-12-04（用户："演示跨到对比页后，后面两步 setAppearance 没执行"）：
+   *   `side` 是动作层的跨动作参数，不属于视图属性。它若混进 patch，会被对比页
+   *   "未知字段一律抛错"拦下（错误文本：对比页暂不支持动作参数 side）。
+   *   这里钉住：适配器遇到 patch 里的 side 必须**忽略**，外观字段照常下发。
+   */
+  applied.length = 0
+  let threw = false
+  try {
+    ad.setProps({ atomScale: 0.55, side: 'both' }, { side: 'both' })
+  } catch (e) { threw = true }
+  check('对比页忽略混进 patch 的 side（不再报"暂不支持 side"）',
+    !threw && applied.length === 2 && applied[0].patch.atomScale === 0.55
+      && !Object.prototype.hasOwnProperty.call(applied[0].patch, 'side'),
+    JSON.stringify({ threw, applied }))
+
+  // 门面侧同样不能把 side 混进外观 patch
+  {
+    const viewA = mkView()
+    const seenA = []
+    viewA.setProps = (patch, opts) => { seenA.push({ patch, opts }) }
+    const FA = createCrystalFacade({ view: viewA, catalog: CATALOG })
+    FA.applyActions([{ action: 'setAppearance', params: { atomScale: 0.55, side: 'left' } }])
+    check('setAppearance 只下发表观字段，side 走第二参',
+      seenA.length === 1 && seenA[0].patch.atomScale === 0.55
+        && !Object.prototype.hasOwnProperty.call(seenA[0].patch, 'side')
+        && seenA[0].opts && seenA[0].opts.side === 'left',
+      JSON.stringify(seenA))
+  }
+
+  /**
+   * ★★ 2026-12-04（用户："标签会被球壳挡住，却不会被晶胞裁剪截面挡住" /
+   *   "先把 Cl⁻ 隐去之后仍然出现薄片"）：两条都是"可见性只处理了原子"。
+   *   Node 侧没有 OffscreenCanvas，无法真的建标签纹理，故这里用源码守卫钉住
+   *   三处必须同时成立的结构：
+   *     ① 标签的**共享** SpriteMaterial 被并入 atomsGroup.clipMaterials（不是每个 sprite 一份）；
+   *     ② cap 带 `_element`，可见性层才能按元素隐藏它；
+   *     ③ viewer 的 `_updateVisibility` 真的遍历了 clipCaps。
+   */
+  {
+    const sbSrc = readFileSync(new URL('../../../packages/crystal-view/lib/scene-builder.js', import.meta.url), 'utf8')
+    const sbCode = sbSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+    check('标签共享材质并入 clipMaterials（受同一套裁剪平面）',
+      /group\.userData\.materials\s*=\s*elementMaterials/.test(sbCode)
+        && /clipMaterials\.push\(\.\.\.Object\.values\(groups\.atomLabels\.userData\.materials\)\)/.test(sbCode))
+    check('标签材质是在 applyWorldClipPlanes 之前并入的（否则第一轮没有平面）',
+      sbCode.indexOf('Object.values(groups.atomLabels.userData.materials)')
+        < sbCode.indexOf('applyWorldClipPlanes(groups.atoms, crystalRoot, THREE)'))
+    check('cap Mesh 带 _element（可见性层据此按元素隐藏）',
+      /capMesh\._element\s*=\s*atomGroup\.element/.test(sbCode))
+
+    const vcSrc = readFileSync(new URL('../../../packages/crystal-view/components/viewer-canvas.js', import.meta.url), 'utf8')
+    const vcCode = vcSrc.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
+    check('viewer 可见性层遍历 clipCaps 并按 _element 裁决',
+      /s\.groups\.clipCaps[\s\S]{0,700}?clipCaps\.traverse\([\s\S]{0,300}?child\._element/.test(vcCode))
+  }
 }
 
 // ============================================================================

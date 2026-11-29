@@ -56,6 +56,14 @@ export function createComparePageAdapter(page) {
     const rest = {}
     for (const [k, v] of Object.entries(patch)) {
       if (k === 'highlightElements') continue
+      /**
+       * ★★ 2026-12-04（用户："演示跨到对比页后，后面两步 setAppearance 没执行"）：
+       *   `side` 是**动作层的跨动作参数**（left/right/both），由 `opts.side` 承载，
+       *   不属于任何视图属性。它若混进 patch，会被下面"未知字段一律抛错"拦下
+       *   （错误文本："对比页暂不支持动作参数 side"）。这里明确忽略它。
+       *   同时 facade 已改成 setAppearance 只下发外观字段（双重保险）。
+       */
+      if (k === 'side') continue
       // 只切左侧晶体：右侧那块不动，会造成"左右不是同一组对比"的错觉
       if (k === 'crystalId') {
         const cur = page.getViewProps().crystalId
