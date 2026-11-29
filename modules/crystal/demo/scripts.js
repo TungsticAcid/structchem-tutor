@@ -187,29 +187,48 @@ export const DEMO_SCRIPTS = [
     desc: 'NaCl 本身没有空隙图层：用 Cu（fcc）的八面体空隙位置对应 Na⁺，是讲岩盐型结构的标准做法',
     steps: [
       {
-        speech: 'NaCl 不是最密堆积，本身没有空隙图层。要讲 Cl⁻ 围成的八面体空隙，用并排对比：左边 NaCl，右边 Cu 型。',
-        actions: [{ action: 'openCompareView', params: { a: 'naCl', b: 'fcc' } }],
-      },
-      {
-        speech: '两侧都关掉化学键——接下来要看的不是成键，而是"球与球之间有没有位置"。',
-        actions: [{ action: 'setLayers', params: { layers: { atoms: true, bonds: false, wireframe: true } } }],
-      },
-      {
-        speech: '打开空隙图层与八面体空隙。注意左侧 NaCl 不会出现任何空隙标记——它没有这类数据；右侧 Cu 出现了。',
-        actions: [{ action: 'setLayers', params: { layers: { interstices: true, octahedral: true } } }],
-      },
-      {
-        speech: '把 Cu 的原子缩小一点，空隙位置更清楚；这些八面体空隙在晶胞里正好是 4 个。',
-        actions: [{ action: 'setAppearance', params: { atomScale: 0.55 } }],
-      },
-      {
-        speech: '★ 关键对应：Cu 的八面体空隙位置，正好是 NaCl 中 Na⁺ 所在的位置。把 Na 高亮，与右侧的空隙标记对照着看。',
-        actions: [{ action: 'highlightAtoms', params: { elements: ['Na'] } }],
-      },
-      {
-        speech: '所以 NaCl 的 6 配位可以这样理解：Cl⁻ 按立方最密堆积排列，Na⁺ 填满其中全部八面体空隙——空隙全填，就是岩盐型。',
+        // ★ 用户要的顺序：**先隐藏 Na**。左边只剩 Cl⁻，它与右侧 Cu 的排布一眼可比 ——
+        //   这就是"Cl⁻ 做立方最密堆积"的视觉证据；一上来就开空隙，学生会以为空隙属于 NaCl。
+        speech: '左边先只留 Cl⁻——把 Na⁺ 收起来。再看右边 Cu：两边的球，是不是排得一模一样？',
         actions: [
-          { action: 'setAppearance', params: { atomScale: 1.0 } },
+          { action: 'openCompareView', params: { a: 'naCl', b: 'fcc' } },
+          { action: 'setLayers', params: { layers: { atoms: true, bonds: false, wireframe: true } } },
+          { action: 'setAtomVisibility', params: { element: 'Na', visible: false, side: 'left' } },
+        ],
+      },
+      {
+        // 只在**右侧**开空隙：NaCl 没有这份数据。side 是动作层参数，对比页据此逐侧生效。
+        speech: '右边 Cu 打开八面体空隙。左侧不会冒出任何标记——不是那里没有位置，而是 NaCl 没有这份数据。',
+        actions: [
+          { action: 'setLayers', params: { layers: { interstices: true, octahedral: true }, side: 'right' } },
+        ],
+      },
+      {
+        speech: '右边这些八面体空隙，一个晶胞里是 4 个。记住它们的位置，下一步要对照。',
+        actions: [{ action: 'setAppearance', params: { atomScale: 0.55, side: 'right' } }],
+      },
+      {
+        // 关键一步：把 Na⁺ 放回来，**保留**右侧空隙标记 —— 两个位置逐个重合，
+        //   才能说"Na⁺ 填在 Cl⁻ 的八面体空隙里"。
+        speech: '把 Na⁺ 放回左边，右边空隙标记别关。看：Na⁺ 是不是正好坐在同一批位置上？',
+        actions: [
+          { action: 'setAtomVisibility', params: { element: 'Na', visible: true, side: 'left' } },
+          { action: 'highlightAtoms', params: { elements: ['Na'] } },
+        ],
+      },
+      {
+        speech: '从上面看更清楚：Cl⁻ 的每个八面体空隙里都有一个 Na⁺，一个不缺——这就是「填满全部八面体空隙」。',
+        actions: [{ action: 'setView', params: { direction: 'top' } }],
+      },
+      {
+        // ★ 收尾**必须把演示改过的四样都退回去**（键、原子大小、空隙标记、高亮）：
+        //   演示停在"空隙开着、键关着"的半改造画面上，学生退出去接着看结构时就会
+        //   以为 NaCl 本来没有化学键、或者 Cu 本来就该有那片标记。
+        speech: '最后把画面恢复原状：化学键、原子大小、空隙标记都退回去。所以 NaCl 的 6 配位是这么来的：Cl⁻ 按立方最密堆积，Na⁺ 把八面体空隙全填上。填满，就是岩盐型。',
+        actions: [
+          { action: 'setLayers', params: { layers: { bonds: true } } },
+          { action: 'setLayers', params: { layers: { interstices: false, octahedral: false } } },
+          { action: 'setAppearance', params: { atomScale: 1.0, side: 'right' } },
           { action: 'highlightAtoms', params: { elements: [] } },
         ],
       },

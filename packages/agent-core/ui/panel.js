@@ -773,9 +773,20 @@ let lastDemoId = null
     const d = E('details', { class: 'agent-action ' + (ok ? '' : 'bad') })
 
     // 承载"一次多动作"的工具，实际内容在 actions 数组里——那才是"智能体动的手"
-    const acts = (name === SEQ_TOOL && Array.isArray(argsOrActions))
+    /**
+     * ★★ 2026-12-03（用户："对比模式怎么只有一个动作"）：storyboard 里**每个** step 都带
+     *   `actions: [{…}]` 数组，即便是单动作。于是动作气泡每行都显示成「组合动作（1 个）」——
+     *   学生既看不出这一步改了什么，也会以为演示"只有一个动作"。
+     *   ⇒ 单动作的组合步在**显示层**拍平：这一行的标签就是那条动作本身。
+     */
+    const rawActs = (name === SEQ_TOOL && Array.isArray(argsOrActions))
       ? argsOrActions
       : [{ action: name, params: argsOrActions }]
+    const acts = rawActs.map((x) => (
+      x && Array.isArray(x.actions) && x.actions.length === 1
+        ? Object.assign({}, x.actions[0], { speech: x.speech })
+        : x
+    ))
     d._acts = acts                        // 供 enrichActionBubble 逐行挂按钮
 
     const lines = acts.map((a) => {

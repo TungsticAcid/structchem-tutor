@@ -238,18 +238,20 @@ export const text = Object.assign({
   '借 Cu 型看 NaCl 的八面体空隙': 'Reading NaCl\u2019s octahedral voids through Cu (fcc)',
   'NaCl 本身没有空隙图层：用 Cu（fcc）的八面体空隙位置对应 Na⁺，是讲岩盐型结构的标准做法':
     'NaCl itself has no void layer; using the octahedral-void positions of Cu (fcc) to mark the Na⁺ sites is the standard way to teach the rock-salt structure.',
-  'NaCl 不是最密堆积，本身没有空隙图层。要讲 Cl⁻ 围成的八面体空隙，用并排对比：左边 NaCl，右边 Cu 型。':
-    'NaCl is not a closest-packed structure and has no void layer of its own. To show the octahedral voids formed by Cl⁻, compare side by side: NaCl on the left, Cu on the right.',
-  '两侧都关掉化学键——接下来要看的不是成键，而是"球与球之间有没有位置"。':
-    'Turn bonds off on both sides — what we need to see next is not bonding but whether there is a site between the spheres.',
-  '打开空隙图层与八面体空隙。注意左侧 NaCl 不会出现任何空隙标记——它没有这类数据；右侧 Cu 出现了。':
-    'Turn on the void layer and octahedral voids. Note that the left (NaCl) shows no void marks at all — it has no such data; the right (Cu) does.',
-  '把 Cu 的原子缩小一点，空隙位置更清楚；这些八面体空隙在晶胞里正好是 4 个。':
-    'Shrink the Cu atoms a little so the void positions are clearer; there are exactly four octahedral voids in the cell.',
-  '★ 关键对应：Cu 的八面体空隙位置，正好是 NaCl 中 Na⁺ 所在的位置。把 Na 高亮，与右侧的空隙标记对照着看。':
-    '★ The key correspondence: the octahedral-void positions in Cu are exactly where the Na⁺ ions sit in NaCl. Highlight Na and read it against the void marks on the right.',
-  '所以 NaCl 的 6 配位可以这样理解：Cl⁻ 按立方最密堆积排列，Na⁺ 填满其中全部八面体空隙——空隙全填，就是岩盐型。':
-    'So NaCl\u2019s six-fold coordination reads like this: Cl⁻ forms a cubic closest packing and Na⁺ fills all of its octahedral voids — all voids filled is the rock-salt type.',
+  '左边先只留 Cl⁻——把 Na⁺ 收起来。再看右边 Cu：两边的球，是不是排得一模一样？':
+    'First keep only Cl⁻ on the left — put the Na⁺ away. Now look at Cu on the right: do the spheres on the two sides line up exactly the same way?',
+  '右边 Cu 打开八面体空隙。左侧不会冒出任何标记——不是那里没有位置，而是 NaCl 没有这份数据。':
+    'Turn on the octahedral voids for Cu on the right. No mark will appear on the left — not because there is no such site, but because NaCl has no such data.',
+  '右边这些八面体空隙，一个晶胞里是 4 个。记住它们的位置，下一步要对照。':
+    'There are four of these octahedral voids per unit cell on the right. Remember their positions; we will compare them in the next step.',
+  '把 Na⁺ 放回左边，右边空隙标记别关。看：Na⁺ 是不是正好坐在同一批位置上？':
+    'Put the Na⁺ back on the left and keep the void marks on the right. Look: is the Na⁺ sitting exactly on that same set of positions?',
+  '从上面看更清楚：Cl⁻ 的每个八面体空隙里都有一个 Na⁺，一个不缺——这就是「填满全部八面体空隙」。':
+    'From above it is clearer: every octahedral void of Cl⁻ holds one Na⁺, none missing — that is "all octahedral voids filled".',
+  '最后把画面恢复原状：化学键、原子大小、空隙标记都退回去。所以 NaCl 的 6 配位是这么来的：Cl⁻ 按立方最密堆积，Na⁺ 把八面体空隙全填上。填满，就是岩盐型。':
+    'Finally, restore the view: bring back the bonds and the atom sizes and clear the void marks. '
+    + 'So NaCl\u2019s six-fold coordination comes about like this: Cl⁻ forms a cubic closest packing and Na⁺ fills all its octahedral voids. '
+    + 'All voids filled — that is the rock-salt type.',
   '把两块晶体并排显示（跳转到对比视图）。a 可选（不给用当前晶体）；在库页/首页没有当前晶体时必须给 a。两个 id 都须真实存在且不相同':
     'Show two crystals side by side (jumps to the compare view). `a` is optional (defaults to the current crystal); '
     + 'on the library page or the portal, where there is no current crystal, you must pass `a`. Both ids must exist and differ.',

@@ -858,6 +858,47 @@ async function ensureModuleReady(id, hint) {
   const load = findAct('loadCrystal')
   const cmp = findAct('openCompareView')
 
+  /**
+   * ★★ 2026-12-04（用户："演示跨到对比页后，第 1 步的逐侧动作全丢了"）：
+   *   **"页面已就绪"必须指"目标那一页已挂载"，而不是"有一个晶体适配器"。**
+   *
+   *   实测根因（tmp/voids-v2-probe.mjs）：第 1 步的 `openCompareView` 自己走
+   *   `location.hash = '#/compare/…'`，而 hashchange 是**下一拍**才派发的 ——
+   *   同一批里紧随其后的 `setLayers` / `setAtomVisibility(side:'left')` 于是落在
+   *   **旧查看页**适配器上；对比页随后按默认状态建出来（Na 还在、化学键还开着、
+   *   右侧也没有空隙），旁白却继续念。分镜记的是 ok，所以整条演示"看起来播完了"。
+   *
+   *   ⇒ 这里用两件事把页面身份钉死：
+   *     · `mountedViewKind()` 读**已注册适配器**的公开状态（ComparePage 的
+   *       getViewProps() 明确给 `mode:'compare'`，查看页没有这个字段）；
+   *     · `pathKind()` 读当前 hash 指向的页面种类。
+   *   两者不一致 ⇒ 正在换页（hash 已改、页面还没挂），先等它落定再干活。
+   */
+  const mountedViewKind = () => {
+    const ad = getCrystalAdapter()
+    const pr = ad && typeof ad.getProps === 'function' ? ad.getProps() : null
+    if (!pr) return ''
+    if (pr.mode === 'compare') return 'compare'
+    return pr.crystalId ? 'viewer' : ''
+  }
+  const pathKind = () => {
+    if (router.currentPath.startsWith('/compare/')) return 'compare'
+    if (router.currentPath.startsWith('/viewer/')) return 'viewer'
+    return ''
+  }
+  const dead = () => !!(hint && typeof hint.isDead === 'function' && hint.isDead())
+  if (id === 'crystal') {
+    const t0 = Date.now()
+    while (mountedViewKind() && pathKind() && mountedViewKind() !== pathKind()) {
+      if (Date.now() - t0 > 8000) {
+        // 超时不是"就绪"：下面按当前（旧）页面继续，动作会如实失败，旁白也不会假装成功。
+        break
+      }
+      await new Promise((r) => { setTimeout(r, 120) })
+      if (dead()) return false
+    }
+  }
+
   /** 用模块自己声明的路由生成 hash —— 宿主不抄一份路由形状（见 facade.routes） */
   const hashOf = (target, params) => {
     const list = (mod.facade && mod.facade.routes) || []
@@ -890,8 +931,15 @@ async function ensureModuleReady(id, hint) {
        * 已在查看页、且"左边就是当前这块"时可以就地打开对比（`openCompareWith` 会保留
        * 当前视角）。但若动作明确给了另一个 `a`（例如当前在看 CsCl，却要对比 NaCl 与
        * CsCl），就必须导航到对比页 —— 否则会变成"CsCl 与 CsCl"。
+       *
+       * ★ 2026-12-04：**只有"这一步就是开对比"时才走这条路**。`openCompareWith` 用
+       *   `location.hash = …` 改地址，对比页要等下一拍 hashchange 才挂载；若同一步里
+       *   还有 `setLayers` / `setAtomVisibility(side)`（nacl-cu-voids 第 1 步正是如此），
+       *   它们会落到**旧查看页**适配器上并被丢弃，随后对比页按默认状态建出来。
+       *   ⇒ 多动作时一律按下面的 route 先导航，并等目标页真正挂上（见 ready 的 kind 判据）。
        */
-      if (holdsView() && onViewer() && (!a || a === currentId)) return true
+      const onlyCompare = acts.length === 1
+      if (onlyCompare && holdsView() && onViewer() && (!a || a === currentId)) return true
       if (a && b && a !== b) route = hashOf('compare', { crystalId: a, otherCrystalId: b })
       else if (a) route = hashOf('crystal', { crystalId: a })
     } else if (load) {
@@ -921,13 +969,31 @@ async function ensureModuleReady(id, hint) {
        */
       const cur = (typeof location !== 'undefined' && location.hash) || ''
       const same = cur === route || cur === route.replace(/^#/, '')
-      return !!getCrystalAdapter() && same
+      if (!same) return false
+      /**
+       * ★★ 2026-12-04：hash 对上了还不够 —— `router.navigate` 会**同步**改 hash，
+       *   而页面是下一拍才换的。只认"有适配器"就会把**旧查看页**当成对比页已就绪
+       *   （实测症状：动作落到旧页面、画面不动，分镜却记成功）。所以还要核对
+       *   **已挂载适配器**的种类与目标路由一致（查看页 / 对比页）。
+       */
+      const ad = getCrystalAdapter()
+      if (!ad) return false
+      const want = routePath.startsWith('/compare/') ? 'compare'
+        : routePath.startsWith('/viewer/') ? 'viewer' : ''
+      if (want && mountedViewKind() !== want) return false
+      return true
     }
     return !(mod.facade && typeof mod.facade.canApplyActions === 'function') || !!mod.facade.canApplyActions()
   }
   if (!route) {
     // 没有可推导的目标页：能就地执行就算就绪，否则如实返回"办不到"（让模型去用 navigateTo）
-    return id === 'crystal' ? !!getCrystalAdapter() : ready()
+    if (id === 'crystal') {
+      if (!getCrystalAdapter()) return false
+      const want = pathKind()
+      const kind = mountedViewKind()
+      return !want || !kind || kind === want
+    }
+    return ready()
   }
   /**
    * ★★ 2026-11-27（用户："点返回后会在查看页与对比页之间来回跳，很久才退出去"）：
@@ -936,7 +1002,6 @@ async function ensureModuleReady(id, hint) {
    *   ★ 不放弃的话，那个正在 await 的步骤会照旧把页面改回去 —— 学生再按返回，
    *     又一次被拽回，看起来就是"两个界面来回跳"。
    */
-  const dead = () => !!(hint && typeof hint.isDead === 'function' && hint.isDead())
   if (dead()) return false
   if (ready()) return true
   // ★ 用 replace 而不是压栈：演示会反复切页面，压栈会让浏览器的「返回」要退很多步
