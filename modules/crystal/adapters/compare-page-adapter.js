@@ -47,6 +47,13 @@ export function createComparePageAdapter(page) {
     // ★ 晶胞裁剪（2026-11-29）：viewer 早就实现了，这里只是允许它进对比页
     'partialAtoms',
     /**
+     * ★★ 2026-12-05：模型类型（球棍 / CPK）必须能逐侧重置。
+     *   开新演示前的干净基线要求"模型按初始"（左球棍、右 CPK），而它此前不在
+     *   对比页可接受字段里 —— 重置会整批抛错，于是对比页永远回不到基线。
+     *   页面 `_state` 本来就有 `leftModelType` / `rightModelType`，直接映射即可。
+     */
+    'modelType',
+    /**
      * ★★ 2026-12-05：切换晶胞原点必须能进对比页，且**逐侧生效**（见 opts.side）。
      *   `fractionalShift` 是 equivalentIndex 的派生值（页面按该侧的 equivalentSettings
      *   算出来），列在这里是给"还原/诊断"路径留一个显式入口；动作层不会单独下发它。

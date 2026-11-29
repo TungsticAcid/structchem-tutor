@@ -369,6 +369,12 @@ export class ComparePage {
       opacity: s[pre + 'Opacity'],
       stickRadius: s[pre + 'StickRadius'],
       cellDisplayMode: s[pre + 'CellDisplayMode'],
+      /**
+       * ★★ 2026-12-05：模型类型（球棍 / CPK）是逐侧状态，快照必须逐侧记录。
+       *   开新演示前的基线会把它重置为初始值；缺了它，「回到演示前」就无法把
+       *   "上一段演示把右侧 Cu 改成 CPK"这件事退回去。
+       */
+      modelType: s[pre + 'ModelType'],
       partialAtoms: s[pre + 'PartialAtoms'],
       atomVisibility: Object.assign({}, s[pre + 'AtomVisibility'] || {}),
       /**

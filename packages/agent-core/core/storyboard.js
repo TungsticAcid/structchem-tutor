@@ -74,6 +74,16 @@ export function createStoryboard(opts = {}) {
     getRoute, navigate,
     /** `canNavigate(route)`：同步判断某条快照路由是否支持回退（缺省时按 `navigate` 存在与否判断） */
     canNavigate,
+    /**
+     * ★★ 2026-12-05：**开新演示前把画面重置到干净基线**。
+     *
+     *   为什么必须由宿主注入：哪些图层算"干净"、对比页要逐侧重置、模型/外观/自动旋转
+     *   各是什么初始值——全是模块与页面的知识，中枢不该硬编码（否则接第二个模块就要抄一遍）。
+     *   签名 `(beforeSnap) => boolean | {ok}`；返回假表示重置失败（分镜只记 trace，
+     *   不把它包装成一步，也不永远卡住演示）。
+     *   ★ 不注入时保持旧行为（不重置）——这是给尚未实现该能力的模块留的退路。
+     */
+    resetBaseline,
   } = opts
   /**
    * 动作词汇表。★ 可变：多模块共用一个引擎时，切换模块必须换词汇表——
@@ -627,6 +637,8 @@ export function createStoryboard(opts = {}) {
    * @param {boolean} [o.newDemo]    **这是另一条演示**（不是上一条的续写）。
    *   `playDemo` / `replayDemo` 必须传 —— 否则"上一条自己播完（selfFinished）+ 同来源 +
    *   队列有空间"会被判成续写，于是上一条的「连续播放」被带进这条新演示（用户报的正是它）。
+   *   ★ 2026-12-05 起它还有第二个含义：**开新演示前重置画面到干净基线**
+   *     （先 capture 演示前状态，再 resetBaseline，最后才执行第 1 步；见 restart 分支）。
    *   智能体同一轮分批下发**不要传**（那确实是同一条演示的续写）。
    */
   /**
@@ -751,12 +763,46 @@ export function createStoryboard(opts = {}) {
         try { beforeSnap = capture() } catch (e) { beforeSnap = null }
       }
     }
+    /**
+     * ★★ 2026-12-05（用户："从已打开的对比页直接播下一条演示，会继承上一段的逐侧状态"）：
+     *
+     *   演示必须是**自包含**的：第 1 步的旁白说"两边都关掉化学键 / 只留 Cl⁻"时，
+     *   画面就不能还留着上一段演示的右侧八面体空隙、缩放或元素显隐。
+     *   原先 `newDemo` 只负责"清队列 / 复位节奏"，画面状态原样继承 —— 于是首屏与
+     *   第 1 步旁白对不上，而分镜还记 ok（学生只会觉得"演示讲错了"）。
+     *
+     *   ⇒ 顺序定死：**先 captureBefore（供「↩ 回到演示前」），再重置，再执行第 1 步**。
+     *     这个顺序不能反：反了就会把"重置后的干净画面"当成演示前状态存起来，
+     *     学生点「回到演示前」时回不到他自己调好的对比页/空隙。
+     *   ★ 重置**不经过** applyStep、也不 emitProgress：它只是"摆好起始画面"，
+     *     不是教学步骤，学生不该在演示条上看到"重置"这一步，也不该多出动作气泡。
+     *   ★ 只在 `o.newDemo` 时做：智能体同一轮分批下发的续写、以及学生中途追加动作，
+     *     都不该把已经讲到的画面清掉。
+     */
+    async function resetToCleanBaseline(before) {
+      if (typeof resetBaseline !== 'function') return null
+      try {
+        const r = await resetBaseline(before)
+        return !!(r && (typeof r === 'object' ? r.ok !== false : r))
+      } catch (e) {
+        return false
+      }
+    }
 
   // ---- 自动连播：走完再返回 ----
   if (o.auto) {
       trace({ k: 'applyPath', path: 'auto', batch: okSteps.length })
       stop()
       captureBefore()
+      if (o.newDemo) {
+        const gen0 = generation
+        const baselineOk = await resetToCleanBaseline(beforeSnap)
+        trace({ k: 'baselineReset', ok: baselineOk, newDemo: true, auto: true })
+        // 重置期间被 stop / 新演示顶掉：这批步骤不能再往新画面上播
+        if (gen0 !== generation) {
+          return { executed: [], failed, perAction, accepted: 0, dropped, aborted: true, total: 0 }
+        }
+      }
       const gen = generation
       // ★ `manual` 必须**保存后恢复**（try/finally）。这是 orbit 实测过的坑：原先直接
       //   置 false 且不恢复，于是"跑过一次内置演示（连播）之后，学生再让智能体演示
@@ -841,7 +887,21 @@ export function createStoryboard(opts = {}) {
     if (!continuing) {
       trace({ k: 'applyPath', path: 'restart', batch: okSteps.length, qDropped: queue.length, newDemo: !!o.newDemo })
       stop()
+      /**
+       * ★★ 2026-12-05（开新演示要自包含）：捕获必须在 stop 之后、重置之前。
+       *   stop() 只清队列/快照，不动画面；此刻 capture 到的才是"演示开始前"的
+       *   真实画面（可能正停在对比页、右侧八面体空隙开着）——「↩ 回到演示前」靠它。
+       */
       captureBefore()
+      if (o.newDemo) {
+        const gen0 = generation
+        const baselineOk = await resetToCleanBaseline(beforeSnap)
+        trace({ k: 'baselineReset', ok: baselineOk, newDemo: true, auto: false })
+        if (gen0 !== generation) {
+          // 重置期间学生按了停止或来了另一条演示：本批不能再落到新画面上
+          return { executed: [], failed, perAction, accepted: 0, dropped, aborted: true, total: 0 }
+        }
+      }
       queue = []
       qIndex = 0
       // 默认播放方式由模块设置决定；演示条上还能临时改成连播
@@ -1264,7 +1324,138 @@ export function createStoryboard(opts = {}) {
     rec.ts = Date.now()
   }
 
-  /** 跳回队列中的第 i 步（手动、且当前没在跑时才允许） */
+  /** 跳步/回退后统一发一条"停在某一步"的事件（prev 与 jump 共用同一套字段口径） */
+  function emitJump(index) {
+    emitProgress({
+      phase: 'back', index, total: queue.length,
+      canPrev: canRestoreAt(index - 1),
+      /**
+       * ★ `at` 不能省：面板的主文字显示的是"现在**停在**哪一步"（该步已执行、效果还在）。
+       *   原先 jump 只发 `step`，面板拿不到 `at` 就退回一句「（回到最开始）」——
+       *   跳第 7 步时显示"回到最开始"，与画面完全不同（实测截图里就是这样）。
+       *   字段口径与 `emitBack` 一致：`at` = 已完成的那一步，`step` = 下一步会重播的。
+       */
+      at: queue[index - 1]
+        ? { action: queue[index - 1].name, label: label(queue[index - 1].name, queue[index - 1].params), speech: queue[index - 1].speech }
+        : null,
+      step: queue[index]
+        ? { action: queue[index].name, label: label(queue[index].name, queue[index].params), speech: queue[index].speech }
+        : null,
+    })
+  }
+
+  /**
+   * 快进跳到**尚未执行过**的第 n 步（n > qIndex）。
+   *
+   * ★★ 2026-12-05（用户："跳到第 7 步（对比页）只回状态、不换页"）：
+   *
+   *   向前跳时 `snapshots[n]` 还不存在 —— 那一步之前根本没执行过，快照里也就没有
+   *   "它该在哪个页面"。若只把 qIndex 改成 n，之后在**当前页**执行第 n 步，
+   *   中间那几步的副作用（`openCompareView` 换页、`loadCrystal` 换晶体）全被跳过：
+   *   典型症状正是"第 7 步的逐侧动作落到了查看页上"。
+   *
+   *   ⇒ 向前跳 = **照常执行途经的步骤**（与 `runQueue` 的快进段同一口径：存快照、
+   *     发 step 事件但不停留），到 n 之前停住，让 n 成为"下一步要执行的那一步"。
+   *     换页由 `applyStep` 的宿主就绪判定完成（`openCompareView` 会导航并等页面挂上），
+   *     因此跨页同样安全。到达后 `qIndex === n` 且画面 = 第 n 步执行前的状态。
+   *
+   *   ★ 失败必须**回滚**：中途某步执行失败（或导航没就绪）时，画面可能已经换了页/
+   *     改了一半。这里用跳转前抓的 `fromSnap` 走"导航回去 + restore"，并把 qIndex
+   *     复位；回滚不成功也要如实报告，不能假装 index 还在原处。
+   *   ★ 返回 Promise：途经步骤的执行本来就是异步的，工具层（registry.execute）会 await。
+   */
+  function fastForwardJump(n) {
+    const startIndex = qIndex
+    const gen = generation
+    let fromSnap = null
+    try { if (typeof capture === 'function') fromSnap = capture() } catch (e) { fromSnap = null }
+    prevBusy = true
+    return (async () => {
+      try {
+        for (let k = startIndex; k < n; k++) {
+          if (gen !== generation) return { ok: false, error: t('agent.sb.prevStale') }
+          const st = queue[k]
+          const v = vocabulary[st.name] || {}
+          // 与 runQueue 的快进段同口径：执行前存快照（否则之后从快进点往回退会退错）
+          if (typeof capture === 'function') snapshots[k] = capture()
+          emitProgress({
+            phase: 'step', index: k + 1, total: queue.length, action: st.name,
+            label: label(st.name, st.params), speech: st.speech, actions: st.actions,
+            concept: v.concept, ok: true, manual, fast: true,
+          })
+          let r = null
+          try {
+            r = await applyStep(st.name, st.params, Object.assign({}, st, { isDead: () => gen !== generation }))
+          } catch (e) {
+            r = { ok: false, error: (e && e.message) || String(e) }
+          }
+          if (gen !== generation) return { ok: false, error: t('agent.sb.prevStale') }
+          if (!(r && r.ok)) {
+            const err = (r && r.error) || t('agent.sb.execFailed')
+            const rolled = await rollbackJump(fromSnap, startIndex)
+            return {
+              ok: false,
+              error: rolled
+                ? t('agent.sb.jumpStepFailed', { n, step: k + 1, error: err })
+                : t('agent.sb.jumpRollbackFailed', { n, step: k + 1, error: err }),
+            }
+          }
+          qIndex = k + 1
+        }
+        // 到达目标：停在第 n 步执行之前；若演示已停，则重新起一个循环并先 park 在闸门上
+        if (!playing) {
+          playing = true
+          runQueue(generation, true, true)
+        }
+        emitJump(n)
+        return { ok: true, index: n, total: queue.length }
+      } finally {
+        prevBusy = false
+      }
+    })()
+  }
+
+  /**
+   * 把画面尽力恢复到"跳转前"（向前跳失败时用）。
+   * @returns {Promise<boolean>} 状态是否真的回去了（路由回不去也算失败）
+   */
+  async function rollbackJump(fromSnap, startIndex) {
+    let stateOk = true
+    try {
+      if (fromSnap && fromSnap.route && routeDiffers(fromSnap)) {
+        if (typeof navigate !== 'function') {
+          stateOk = false
+        } else {
+          let navOk = false
+          try { navOk = await navigate(fromSnap.route) } catch (e) { navOk = false }
+          if (!navOk) stateOk = false
+        }
+      }
+      if (stateOk && fromSnap && typeof restore === 'function') {
+        try { stateOk = !!restore(fromSnap) } catch (e) { stateOk = false }
+      }
+    } finally {
+      // ★ 即使画面回不去，index 也必须回到跳转前 —— 否则"下一步"会从半途继续
+      qIndex = startIndex
+      emitJump(startIndex)
+    }
+    return stateOk
+  }
+
+  /**
+   * 跳回队列中的第 i 步（手动、且当前没在跑时才允许）。
+   *
+   * ★★ 2026-12-05（用户："reviseDemo 的 jump 跨页时把单视图状态套到对比页"）：
+   *   原实现只 `restore(snapshots[n])`，**从不换页**。跨页跳转（查看页 ↔ 对比页）时
+   *   快照里的 route 与当前页面不同，restore 却把那份状态落到当前页上，对照关系当场丢失
+   *   —— 与「上一步」修好之前是同一个根因。
+   *   ⇒ 向后跳 / 目标已有快照：与 `prev()` **共用同一套机制**：
+   *     先 `navigate(targetRoute)` 等页面就绪，再 restore；失败就导航回原处并如实报错，
+   *     **不改 index**。同页时保持同步返回（既有协议不变）。
+   *   ⇒ 向前跳到尚未执行过的步骤：没有目标快照，改走 `fastForwardJump`（见那里）。
+   *
+   * @returns {Object|Promise<Object>} 同页/同步路径返回对象；跨页或快进返回 Promise
+   */
   function jumpTo(i) {
     const n = Number(i)
     if (prevBusy) return { ok: false, error: t('agent.sb.prevBusy') }
@@ -1273,19 +1464,81 @@ export function createStoryboard(opts = {}) {
     if (playing && !atGate) return { ok: false, error: t('agent.sb.jumpPlaying') }
     if (!Number.isInteger(n) || n < 0 || n >= queue.length) return { ok: false, error: t('agent.sb.stepRange') }
     selfFinished = false                // 学生跳到某一步 ⇒ 不再"自动续写"
-    qIndex = n
-    if (typeof restore === 'function' && snapshots[n]) restore(snapshots[n])
-    if (!playing) {
-      playing = true
-      runQueue(generation, true, true)   // 先停在闸门上，与 prev() 同理
+
+    /** 提交到目标步：改 index、必要时起循环 park 在闸门上、发事件 */
+    const commit = () => {
+      if (!manual) manual = true
+      qIndex = n
+      if (!playing) {
+        playing = true
+        runQueue(generation, true, true)   // 先停在闸门上，与 prev() 同理
+      }
+      emitJump(n)
+      return { ok: true, index: n, total: queue.length }
     }
-    emitProgress({
-      phase: 'back', index: n, total: queue.length,
-      step: queue[n]
-        ? { action: queue[n].name, label: label(queue[n].name, queue[n].params), speech: queue[n].speech }
-        : null,
-    })
-    return { ok: true, index: n, total: queue.length }
+
+    // 已经在目标步：只确保停在闸门上，画面/index 都不动
+    if (n === qIndex) {
+      if (!playing) {
+        playing = true
+        runQueue(generation, true, true)
+      }
+      emitJump(n)
+      return { ok: true, index: n, total: queue.length }
+    }
+
+    const snap = snapshots[n]
+    if (snap) {
+      if (!routeDiffers(snap)) {
+        // 同页：保持同步返回（既有调用方/测试都按同步返回值使用）
+        const restored = typeof restore === 'function' ? !!restore(snap) : true
+        if (!restored) return { ok: false, error: t('agent.sb.prevRestoreFailed') }
+        return commit()
+      }
+      // 跨页：先导航、等就绪、再 restore；失败不改 index（与 prev 同一条路径）
+      if (typeof navigate !== 'function'
+        || (typeof canNavigate === 'function' && !canNavigate(snap.route))) {
+        trace({
+          k: 'jumpReject', target: n, reason: 'route', snapRoute: snap.route || '',
+          curRoute: currentRoute(), hasNav: typeof navigate === 'function',
+        })
+        return { ok: false, error: t('agent.sb.jumpRoute') }
+      }
+      prevBusy = true
+      const gen = generation
+      const startIndex = qIndex
+      const fromRoute = currentRoute()
+      return (async () => {
+        try {
+          let navOk = false
+          try { navOk = await navigate(snap.route) } catch (e) { navOk = false }
+          if (!navOk) {
+            // 目标页没就绪：尽量把页面换回原处，再如实报错（index 一步都不动）
+            if (fromRoute) { try { await navigate(fromRoute) } catch (e) { /* 忽略 */ } }
+            return { ok: false, error: t('agent.sb.jumpRoute') }
+          }
+          // 导航期间可能被 stop / 新演示 / 其他节奏操作改写：这份快照已作废
+          if (gen !== generation || !queue.length || qIndex !== startIndex) {
+            return { ok: false, error: t('agent.sb.prevStale') }
+          }
+          const restored = typeof restore === 'function' ? !!restore(snap) : true
+          if (!restored) {
+            if (fromRoute) { try { await navigate(fromRoute) } catch (e) { /* 回不去也只能如实报错 */ } }
+            return { ok: false, error: t('agent.sb.prevRestoreFailed') }
+          }
+          return commit()
+        } finally {
+          prevBusy = false
+        }
+      })()
+    }
+
+    // 目标步没有快照：向后跳（本应存在快照）说明快照链缺失；向前跳则快进过去
+    if (n < qIndex) {
+      trace({ k: 'jumpReject', target: n, reason: 'noSnapshot', qIndex, snapCount: snapshots.length })
+      return { ok: false, error: t('agent.sb.jumpNoSnapshot') }
+    }
+    return fastForwardJump(n)
   }
 
   /**
@@ -1331,7 +1584,13 @@ export function createStoryboard(opts = {}) {
     if (op === 'jump') {
       if (!playing || rec.id !== curDemoId) return { ok: false, error: t('agent.sb.jumpOnlyLive') }
       const r = jumpTo(i)
-      return Object.assign(r, { demoId: rec.id, mode: 'inplace' })
+      const finish = (x) => Object.assign(x, { demoId: rec.id, mode: 'inplace' })
+      /**
+       * ★★ 2026-12-05：jump 现在可能返回 Promise（跨页要先导航等页面挂上；
+       *   向前跳要快进途经步骤）。工具层 `registry.execute` 会 await handler，
+       *   所以这里只把 Promise 原样透传；同页路径仍是同步对象，不改变既有协议。
+       */
+      return (r && typeof r.then === 'function') ? r.then(finish) : finish(r)
     }
 
     // ---- 就地改：正在播同一条，且改的是尚未播到的步骤 ----

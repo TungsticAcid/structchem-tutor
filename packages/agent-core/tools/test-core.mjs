@@ -3063,6 +3063,207 @@ section('storyboard：「上一步」的边界与跨页回退（回归）')
   }
 }
 
+// ============================================================================
+section('storyboard：跨页 jump 与开新演示重置基线（回归）')
+// ============================================================================
+{
+  const tick = () => new Promise((r) => setTimeout(r, 8))
+  /**
+   * 一个会"换页"的最小视图：步骤的 params.route 模拟 openCompareView/loadCrystal
+   * 把页面换走，params.value / params.layers 模拟逐侧/图层状态。
+   */
+  const mkJump = (o = {}) => {
+    const calls = []
+    const st = { route: '#/viewer/a', value: 0, layers: ['octahedral'] }
+    const sb = createStoryboard({
+      validate: (name, p) => ({ params: p || {} }),
+      applyStep: async (name, params) => {
+        calls.push('apply:' + name)
+        if (o.failValue != null && params && params.value === o.failValue) {
+          return { ok: false, error: '模拟第 ' + name + ' 步失败' }
+        }
+        if (params && params.value != null) st.value = params.value
+        if (params && params.route) st.route = params.route
+        if (params && params.layers) st.layers = params.layers.slice()
+        return { ok: true }
+      },
+      capture: () => ({ module: 'm', route: st.route, state: { route: st.route, value: st.value, layers: st.layers.slice() } }),
+      restore: (snap) => {
+        calls.push('restore:' + snap.state.value + '@' + st.route)
+        st.value = snap.state.value
+        st.route = snap.state.route
+        st.layers = snap.state.layers.slice()
+        return true
+      },
+      getRoute: () => st.route,
+      navigate: async (route) => {
+        calls.push('navigate:' + route)
+        if (o.navFails) return false
+        await tick()
+        st.route = route
+        return true
+      },
+      canNavigate: (r) => /^#\/(viewer|compare)\//.test(r),
+      getDefaultPlayback: () => 'manual',
+    })
+    return { sb, st, calls }
+  }
+  const STEPS = [
+    { action: 'one', params: { value: 1 } },
+    { action: 'two', params: { value: 2, route: '#/compare/a?b=c' } },
+    { action: 'three', params: { value: 3 } },
+    { action: 'four', params: { value: 4 } },
+  ]
+
+  // ---- ① 跨页 jump：与 prev 一样"先导航、等就绪、再 restore" ----
+  {
+    const { sb, st, calls } = mkJump()
+    await sb.applySequence(STEPS)
+    await tick()
+    sb.next(); await tick()
+    sb.next(); await tick()          // 第 3 步：已到对比页
+    check('跨页 jump 用例：先播到对比页第 3 步',
+      sb.state().index === 3 && st.route === '#/compare/a?b=c',
+      JSON.stringify({ index: sb.state().index, route: st.route }))
+    const demoId = sb.state().demoId
+    const p = sb.reviseDemo(demoId, 'jump', 1)   // 快照[1]在查看页 → 跨页
+    check('跨页 jump（经 reviseDemo）返回 Promise（需要等目标页挂上）', !!p && typeof p.then === 'function')
+    const r = await p
+    const navAt = calls.indexOf('navigate:#/viewer/a')
+    const restAt = calls.indexOf('restore:1@#/viewer/a')
+    check('跨页 jump：真的导航回 viewer 并落到目标快照',
+      r.ok === true && st.route === '#/viewer/a' && sb.state().index === 1 && st.value === 1,
+      JSON.stringify({ r, route: st.route, index: sb.state().index, value: st.value }))
+    check('跨页 jump：回执仍带 demoId / inplace（工具层协议不变）',
+      r.demoId === demoId && r.mode === 'inplace', JSON.stringify({ demoId, r }))
+    check('跨页 jump：顺序是"先导航、后 restore"',
+      navAt >= 0 && restAt > navAt, JSON.stringify(calls))
+    sb.stop()
+  }
+
+  // ---- ② 向前跳到尚未执行过的步骤：快进途经步骤，停在该步之前 ----
+  {
+    const { sb, st } = mkJump()
+    await sb.applySequence(STEPS)
+    await tick()
+    sb.next(); await tick()          // 停在第 2 步之前的闸门上（index=1，仍在查看页）
+    const p = sb.jumpTo(3)
+    check('向前 jump 也返回 Promise（要执行途经步骤）', !!p && typeof p.then === 'function')
+    const r = await p
+    check('向前 jump：途经 openCompareView 后真的到了对比页，且停在目标步之前',
+      r.ok === true && sb.state().index === 3 && sb.state().waitingForUser === true
+        && st.route === '#/compare/a?b=c' && st.value === 3,
+      JSON.stringify({ r, state: sb.state(), route: st.route, value: st.value }))
+    sb.next(); await tick()
+    check('向前 jump 后点「下一步」：执行的是目标步（第 4 步），没有重播途经步骤',
+      st.value === 4 && sb.state().index === 4, JSON.stringify({ value: st.value, index: sb.state().index }))
+    sb.stop()
+  }
+
+  // ---- ③ 跨页导航失败：如实报错，index / 页面 / 状态都不变 ----
+  {
+    const { sb, st, calls } = mkJump({ navFails: true })
+    await sb.applySequence(STEPS)
+    await tick()
+    sb.next(); await tick()
+    sb.next(); await tick()
+    const before = { index: sb.state().index, route: st.route, value: st.value }
+    const r = await sb.jumpTo(1)
+    check('跨页 jump 导航失败：返回明确错误，且 index/页面/状态都不变',
+      r.ok === false && !!r.error && sb.state().index === before.index
+        && st.route === before.route && st.value === before.value,
+      JSON.stringify({ r, now: { index: sb.state().index, route: st.route, value: st.value } }))
+    check('跨页 jump 导航失败：没有把状态套到当前页（未调用 restore）',
+      !calls.some((c) => c.startsWith('restore')), JSON.stringify(calls))
+    sb.stop()
+  }
+
+  // ---- ④ 向前 jump 途经步骤失败：回滚到跳转前，index/页面/状态都不变 ----
+  {
+    const { sb, st } = mkJump({ failValue: 3 })
+    await sb.applySequence(STEPS)
+    await tick()
+    // 停在 index=1（第 2 步之前），向前跳到 3 会途经 value=2 与 value=3（后者失败）
+    const before = { index: sb.state().index, route: st.route, value: st.value }
+    const r = await sb.jumpTo(3)
+    check('向前 jump 失败：明确报出途经步骤失败',
+      r.ok === false && /途经的第 3 步/.test(String(r.error || '')),
+      JSON.stringify(r))
+    check('向前 jump 失败：回滚后 index/页面/状态都等于跳转前',
+      sb.state().index === before.index && st.route === before.route && st.value === before.value,
+      JSON.stringify({ now: { index: sb.state().index, route: st.route, value: st.value }, before }))
+    sb.stop()
+  }
+
+  // ---- ⑤ 开新演示：先捕获演示前 → 再重置基线 → 才执行第 1 步 ----
+  {
+    const order = []
+    const phases = []
+    const st = {
+      route: '#/compare/naCl?b=fcc', value: 9,
+      layers: ['octahedral'], hidden: ['Na'],
+    }
+    const sb = createStoryboard({
+      validate: (name, p) => ({ params: p || {} }),
+      applyStep: async (name, params) => {
+        order.push('apply:' + name)
+        if (params && params.value != null) st.value = params.value
+        // 模拟第 1 步自己把画面按旁白摆好（基线已由 resetBaseline 负责）
+        st.layers = []
+        st.hidden = []
+        return { ok: true }
+      },
+      capture: () => ({
+        module: 'm', route: st.route,
+        state: { route: st.route, value: st.value, layers: st.layers.slice(), hidden: st.hidden.slice() },
+      }),
+      restore: (snap) => {
+        order.push('restore:' + snap.state.value)
+        st.value = snap.state.value
+        st.route = snap.state.route
+        st.layers = snap.state.layers.slice()
+        st.hidden = snap.state.hidden.slice()
+        return true
+      },
+      resetBaseline: (before) => {
+        order.push('reset:' + (before && before.state ? before.state.value : 'none'))
+        st.value = 0
+        st.layers = []
+        st.hidden = []
+        return true
+      },
+      getRoute: () => st.route,
+      getDefaultPlayback: () => 'manual',
+    })
+    sb.onProgress((e) => phases.push(e))
+    await sb.applySequence([
+      { action: 'first', params: { value: 1 } },
+      { action: 'second', params: { value: 2 } },
+    ], { newDemo: true })
+    await tick()
+    check('开新演示：重置发生在捕获演示前之后、第 1 步执行之前（顺序）',
+      order[0] === 'reset:9' && order[1] === 'apply:first', JSON.stringify(order))
+    check('开新演示：第 1 步执行时画面已是干净基线（重置生效）',
+      st.value === 1 && st.layers.length === 0 && st.hidden.length === 0,
+      JSON.stringify({ value: st.value, layers: st.layers, hidden: st.hidden }))
+    check('开新演示：重置不产生额外步骤/进度事件（学生看不到"重置"这一步）',
+      phases.filter((e) => e.phase === 'step').length === 1
+        && sb.state().index === 1 && sb.state().total === 2 && sb.queue.length === 2,
+      JSON.stringify({ steps: phases.filter((e) => e.phase === 'step').length, state: sb.state() }))
+    const before = sb.beforeSnapshot()
+    check('「回到演示前」保存的是**重置前**的状态（含对比页与右侧空隙）',
+      !!before && before.state.value === 9 && before.route === '#/compare/naCl?b=fcc'
+        && before.state.layers.includes('octahedral') && before.state.hidden.includes('Na'),
+      JSON.stringify(before))
+    sb.stop()
+    const rb = sb.restoreBefore()
+    check('「回到演示前」恢复重置前的对比页与逐侧状态',
+      rb.ok === true && st.value === 9 && st.route === '#/compare/naCl?b=fcc'
+        && st.layers.includes('octahedral') && st.hidden.includes('Na'),
+      JSON.stringify({ rb, state: st }))
+  }
+}
+
 console.log(`test-core 结果：通过 ${pass} 项，失败 ${fail} 项`)
 console.log('═'.repeat(60))
 process.exit(fail ? 1 : 0)

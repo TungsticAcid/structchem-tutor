@@ -426,11 +426,14 @@ export function createShellTools(ctx) {
      * 修订某一条演示（replace / insert / remove / jump）。
      * ★ 工具层只做转发与回执润色——两条路径的分流、快照链的保全、快进重播
      *   都在 storyboard 里，在这里重实现一遍必然漂移。
+     * ★★ 2026-12-05：`op:'jump'` 可能是异步的（跨页要先导航等页面挂上；向前跳要快进
+     *   途经步骤）。`registry.execute` 会 await handler，所以这里也 await，绝不把
+     *   "还没完成的跳转"当成成功回执发给模型。
      */
-    reviseDemo(p) {
+    async reviseDemo(p) {
       const a = active()
       if (!a) return noModule
-      const r = ctx.storyboard.reviseDemo(
+      const r = await ctx.storyboard.reviseDemo(
         (p && p.demoId != null && p.demoId !== '') ? p.demoId : null,
         p && p.op,
         p && p.index,
@@ -720,6 +723,27 @@ export function createAgentApp(opts = {}) {
       }
     },
     getDefaultPlayback: () => (settings.get().playback === 'auto' ? 'auto' : 'manual'),
+    /**
+     * ★★ 2026-12-05（用户："从已打开的对比页直接播下一条演示，会继承上一段的逐侧状态"）：
+     *   开新演示前，请**模块自己**把画面重置到干净基线。
+     *   为什么放在模块：哪些图层算干净、对比页要逐侧重置、模型/外观/自动旋转的初始值
+     *   都是模块知识；中枢若在这里枚举，接第二个模块就得再抄一遍（本仓库反复踩过）。
+     *   ★ 返回 true/false 只用于 trace：重置失败也继续播第 1 步（否则学生会卡在
+     *     "演示点了没反应"），但账本里留痕，便于排查"首屏仍不干净"。
+     */
+    resetBaseline: (beforeSnap) => {
+      const id = (beforeSnap && beforeSnap.module) || activeId
+      const m = modules.get(id)
+      if (!m || !m.facade) return false
+      // 模块尚未提供该能力：视为"没有需要重置的东西"，不阻塞演示
+      if (typeof m.facade.resetBaseline !== 'function') return true
+      try {
+        const r = m.facade.resetBaseline()
+        return !!(r && (typeof r === 'object' ? r.ok !== false : r))
+      } catch (e) {
+        return false
+      }
+    },
     /**
      * ★★ 2026-12-05（用户："演示打开对比模式后，点「上一步」回不到非对比模式"）：
      *   快照里一直带着 `route`（见下面的 capture），但 `restore` 只还原视图、**不换页**。

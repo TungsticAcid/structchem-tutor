@@ -127,6 +127,12 @@ export function createCrystalFacade(opts = {}) {
       stickRadius: props.stickRadius,
       cellDisplayMode: props.cellDisplayMode,
       cellDisplayModeNote: props.cellDisplayMode === 'primitive' ? tr('当前显示原胞（最小重复单元）') : tr('当前显示惯用晶胞（教材上画的那个）'),
+      /**
+       * ★★ 2026-12-05：模型类型（球棍 / CPK）也要进快照。
+       *   开新演示前的基线会把它重置为初始值；若快照没有它，「回到演示前」就只能
+       *   恢复图层而留下一个"模型被换过"的画面（实测：右侧 Cu 从球棍变成 CPK 后回不去）。
+       */
+      modelType: props.modelType || '',
       hiddenElements,
       /**
        * ★★ 2026-12-05：高亮此前**没进快照**，于是「上一步」退到"高亮之前/之后"时
@@ -466,6 +472,75 @@ export function createCrystalFacade(opts = {}) {
       return true
     },
     /**
+     * 把画面重置到**干净教学基线**（分镜在开新演示前调用）。
+     *
+     * ★★ 2026-12-05（用户："从已打开的对比页直接播下一条演示，会继承上一段的逐侧状态"）：
+     *   演示必须自包含。上一条可能停在对比页、右侧八面体空隙开着、右侧原子缩到 0.55、
+     *   左侧还隐藏着 Na⁺ —— 新演示的第 1 步旁白说"只留 Cl⁻、两边都没有空隙"时，
+     *   若继承这些状态，首屏与旁白当场矛盾，而分镜仍记 ok。
+     *   ⇒ 开新演示前由分镜调本方法，把画面摆回中性起点：
+     *     原子 + 晶胞线框 + 坐标轴；化学键/空隙/点阵点/标签/裁剪/高亮/自动旋转全关；
+     *     原子缩放 1、键粗 0.08、透明度 0；模型与晶胞显示、晶胞原点回初始；
+     *     按元素显隐全部恢复可见；对比页**两侧都重置**（逐侧调用，不把左套到右）。
+     *
+     * ★ 为什么放在模块而不是中枢：哪些图层算"干净"、对比页怎么逐侧落、
+     *   默认模型是什么，全是晶体模块的知识（与 restoreState 同一条理由）。
+     * ★ 为什么直接调 `view.setProps` 而不走 applyActions：
+     *   这不是一个"教学动作"，不该被练习守卫拦、也不该出现在动作气泡里；
+     *   但它仍走适配器的 setProps（= 用户操作的同一条通路），控件与画面不会分叉。
+     *
+     * @returns {{ok:boolean, error?:string}}
+     */
+    resetBaseline() {
+      const props = (view.getProps && view.getProps()) || {}
+      /** 把某侧的显隐表全部置为可见：重置要求"所有元素都回来"，不能只清空当前记录 */
+      const visibleAll = (vis) => {
+        const out = {}
+        for (const el of Object.keys(vis || {})) out[el] = true
+        return out
+      }
+      const resetPatch = (vis) => Object.assign({}, baseLayerPatch(), {
+        atomScale: 1.0,
+        stickRadius: 0.08,
+        opacity: 0,
+        cellDisplayMode: 'conventional',
+        atomVisibility: visibleAll(vis),
+        // 晶胞原点是逐晶体、逐侧的默认画法（0 = 该侧第一项）
+        equivalentIndex: 0,
+        /**
+         * 模型按初始：**两侧都用球棍**。
+         * 对比页双晶体首次加载时会把右栏样式对齐到左栏（见 ComparePage._onAlignStyle），
+         * 对齐后的初始画法就是球棍；这里若按 ComparePage 构造函数的 `rightModelType:'cpk'`
+         * 重置，右侧会突然变成大球，第 1 步"两边的球排得一模一样"的旁白当场失真。
+         * 单视图的初始模型同样是球棍，故两者统一。
+         */
+        modelType: 'ballStick',
+      })
+      try {
+        const isCompare = props.mode === 'compare' || !!props.sides
+        if (isCompare) {
+          const sides = props.sides || {}
+          for (const side of ['left', 'right']) {
+            const sideSnap = sides[side] || {}
+            view.setProps(resetPatch(sideSnap.atomVisibility), { side })
+            if (typeof view.setAutoRotate === 'function') {
+              view.setAutoRotate(false, undefined, { side })
+            }
+          }
+          // 高亮是两侧共享的单一字段，最后统一清一次
+          view.setProps({ highlightElements: null })
+        } else {
+          const patch = resetPatch(props.atomVisibility)
+          patch.highlightElements = null
+          view.setProps(patch)
+          if (typeof view.setAutoRotate === 'function') view.setAutoRotate(false)
+        }
+        return { ok: true }
+      } catch (e) {
+        return { ok: false, error: (e && e.message) || String(e) }
+      }
+    },
+    /**
      * 把视图整体回设到某份快照所描述的状态（分镜的「上一步」「回到演示前」用它）。
      *
      * ★ 为什么这个方法必须在**模块**里，而不是中枢里：
@@ -608,6 +683,14 @@ export function createCrystalFacade(opts = {}) {
       }
       const r = applyActions(actions, { bypassGuard: true })
       if (!r.ok) return { ok: false, error: (r.failed[0] || {}).error || tr('还原失败') }
+      /**
+       * ★★ 2026-12-05：模型类型（球棍 / CPK）没有对应的教学动作（它不在 VOCAB 里），
+       *   所以不能走上面的动作串，只能像高亮一样显式回设。
+       *   缺了这一步，基线重置把模型改成初始值后，「回到演示前」会留下"模型被换过"的画面。
+       */
+      if (state.modelType) {
+        try { view.setProps({ modelType: state.modelType }) } catch (e) { /* 模型回不去不影响其它字段 */ }
+      }
       // ⑥ 视角：**完整**回设（四元数 / 平移 / 视锥）。
       //    只恢复角度与距离是不够的——正交取景的 frustumSize、拖拽平移量都在其中，
       //    少一项就会留下一个"角度转对了、但缩放与位置不对"的相机。
