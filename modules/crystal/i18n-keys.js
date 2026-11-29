@@ -79,9 +79,9 @@ export const zh = {
   // ★ .2/.3/.4 已删除：图层的"打开/关闭"措辞统一到 `crystal.t.actions.layerOn/Off`，
   //   "把视图调到…"那句被 .6/.7 取代（第一步就把晶体与图层一起摆好，见 preset-view.js）。
   //   .6 用于"先切晶体 + 打开图层"合成的那一步，{p1} 是「打开原子图层、晶胞线框图层」。
-  'crystal.t.quiz-preset-view.6': '先切到这道题对应的晶体，{p1}。',
-  'crystal.t.quiz-preset-view.7': '先切到这道题对应的晶体。',
-  'crystal.t.quiz-preset-view.8': '调到一个能看清这个问题答案的视角。',
+  'crystal.t.quiz-preset-view.6': '先把这道题说的晶体调出来：{p1}——接下来你就能自己数了。',
+  'crystal.t.quiz-preset-view.7': '先把这道题说的晶体调出来，我们对着它看。',
+  'crystal.t.quiz-preset-view.8': '慢慢转一下，换个角度——你觉得关键的那一处，在哪个方向更清楚？',
   'crystal.t.quiz-preset-view.5': '第 {p1} 步缺旁白（画面会莫名跳一下）',
   'crystal.t.quiz-concept.1': '知识点 {p1} 没有概念题型「{p2}」{p3}',
   'crystal.t.quiz-concept.2': '知识点 {p1} 暂无概念题',
@@ -188,9 +188,9 @@ export const en = {
   'crystal.t.quiz-preset-view.1': 'Highlighting {p1} was preset; the current version approximates it with layers and view, and highlightAtoms is pending P4',
   // .2/.3/.4 removed — layer on/off wording now lives in crystal.t.actions.layerOn/Off;
   // .6 is the combined "switch crystal + set layers" step, {p1} = "switch on atoms layer, …".
-  'crystal.t.quiz-preset-view.6': 'Switch to the crystal this question is about, and {p1}.',
-  'crystal.t.quiz-preset-view.7': 'Switch to the crystal this question is about.',
-  'crystal.t.quiz-preset-view.8': 'Turn the view so the answer is easy to see.',
+  'crystal.t.quiz-preset-view.6': 'Let me bring up the crystal this question is about: {p1} — then you can count it yourself.',
+  'crystal.t.quiz-preset-view.7': 'Let me bring up the crystal this question is about, and we will look at it together.',
+  'crystal.t.quiz-preset-view.8': 'Turn it slowly and try another angle — which direction makes the key spot easiest to see?',
   'crystal.t.quiz-preset-view.5': 'Step {p1} has no narration (the picture will jump for no apparent reason)',
   'crystal.t.quiz-concept.1': 'Knowledge point {p1} has no concept question of type "{p2}"{p3}',
   'crystal.t.quiz-concept.2': 'Knowledge point {p1} has no concept questions yet',

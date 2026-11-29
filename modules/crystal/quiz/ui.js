@@ -281,6 +281,19 @@ export function createQuizUI(deps = {}) {
     //   ⇒ 这是**宿主发起的动作**（学生自己点的），本就该允许；动作照常入队，
     //     由学生点「下一步」逐步播放。
     app.storyboard.applySequence(actions, { auto: false }).then((r) => {
+      /**
+       * ★★ 2026-12-03（用户："点『去看结构』的这个演示没有动作卡片，无法引用动作？"）：
+       *   这条演示是**宿主发起**的（学生点的按钮），与模型下发的动作走的是同一条
+       *   storyboard 队列，但此前只有模型的 applySceneActions 会生成动作气泡 ——
+       *   于是学生看着演示，却没有一行能「引用/收藏/重播」。
+       *   ⇒ 这里补一个气泡，并把它接到同一条富化链（逐行引用 + 底部重播/收藏）。
+       */
+      try {
+        const bubble = panel.addActionBubble && panel.addActionBubble('applySceneActions', actions)
+        if (bubble && panel.enrichActionBubble) {
+          panel.enrichActionBubble(bubble, { demoId: r && r.demoId }, actions, 'crystal')
+        }
+      } catch (e) { /* 气泡失败不影响演示 */ }
       if (r && r.failed && r.failed.length) {
         panel.addChip(t('crystal.t.ui.5', { p1: (r.failed.length) }), 'warn')
       }

@@ -2939,7 +2939,7 @@ let lastDemoId = null
 
   return {
     init, destroy, open, close, toggle, markUnread, renderEmptyState,
-    addMsg, addUser, addChip, addActionBubble, beginAssistant, runAgent, send: doSend,
+    addMsg, addUser, addChip, addActionBubble, enrichActionBubble, beginAssistant, runAgent, send: doSend,
     addCard,
     renderRich,
     /**
