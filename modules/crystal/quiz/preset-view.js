@@ -1,273 +1,35 @@
-/**
- * preset-view.js — 预置观察状态：把「题目」与「三维结构」绑起来
- *
- * 每道题携带一个 `presetView`，学生在反馈卡上点「去看结构」时跳回三维视图，
- * 并**预置好能回答这道题的观察状态**。这是"练习—结构双向闭环"的实现，
- * 也是赛事要求"区别于纯问答型大模型"的硬指标之一。
- *
- * ★ 出题时**绝不**下发这些动作（`constraints.js` 的 quiz 节点禁令：出题时乱动画面
- *   会打断学生思考）。`presetView` 是**数据**，只在学生主动点击时才变成动作序列。
- *
- * ★ 三个必须由程序兜住的陷阱 —— 它们都会让"预置"静默失效（画面没变或变成别的样子，
- *   而不报错）。三处都在本项目实测或复现过：
- *
- *   ① **空隙总开关**：只开 `octahedral` 而不开 `interstices`，画面里**一个空隙都不显示**
- *      （`viewer.js` 的 `_updateVisibility` 里 octahedral 的可见性依赖总开关）。
- *      实测复现：`applyActions([{setLayer octahedral:true}])` 后 `page._state.showOctahedral`
- *      为 true，而 `showInterstices` 仍为 false → 画面上什么也没有。
- *      故凡是开 `octahedral`/`tetrahedral`，**必须自动在数组首位补上总开关**。
- *
- *   ② **`latticePoints` 的副作用**：打开它会强制关掉 `showAtoms` 与 `showAtomLabels`
- *      （只看点阵点才能讲清点阵型式）。若模板同时声明了 `atoms` 与 `latticePoints`，
- *      **后处理的赢**，结果取决于动作顺序——不可预期。故此处定死规则：
- *      出现 `latticePoints` 时**忽略模板里的 atoms/atomLabels**，并记一条 note 说明原因。
- *
- *   ③ **`setView` 会重置缩放与平移**（`ViewerCanvas.setView` 内部走
- *      `_resetViewParams(theta, phi, DEFAULT_RADIUS)`）。故若预置同时想改外观，
- *      必须**排在 setView 之后**，不能寄望于"顺序无关"。
- */
-
 import { t, tr } from '../i18n-live.js'
 import { layersPhrase, LAYER_PROPS, VIEW_LABELS } from '../actions.js'
 import { STACKING_BY_CRYSTAL } from './data/crystal-facts.js'
+/**
+ * ★★ 2026-12-01：状态模型已搬进 `modules/crystal/scene-state.js`。
+ *
+ * 为什么搬：智能体演示入队前的对账（`packages/agent-core/core/step-audit.js`）
+ * 要用和这里**同一套**"什么算可见变化"的判据。两份实现迟早漂移，而漂移的表现
+ * 恰好是最难发现的那种——"去看结构"拦住了空步，智能体现场编排的演示却照样空转。
+ * 本文件保留原来的导出名（`stateFromSnapshot` / `filterActionsForCurrent`），
+ * 只把状态原语 re-export 出去，调用方不必改。
+ */
+import {
+  VIEW_DIRECTIONS, VIEW_ANGLES, VIEW_EPS,
+  stateFromSnapshot, cloneState, layerSignature, loadCrystalChanges, applyLoadCrystal,
+  changedLayerPatch, applyLayerPatch, viewChanges, applySetView,
+  rotationSame, nextRotation, applySetRotation, finiteOr, normalizeDeg,
+} from '../scene-state.js'
 
-/** 合法的视角取值（`ViewerCanvas.setView` 只认这四个） */
-const VIEW_DIRECTIONS = ['top', 'front', 'side', 'iso']
+export { stateFromSnapshot }
 
 /**
- * ★★ 2026-12-06（用户实测："「去看结构」第 2 步旁白说要转一下，画面完全没变"）：
- *
- * 根因不是某个动作写错，而是**整类"预置观察状态"从来没有和当前画面对过账**：
- *   · `buildQuestionView` 最后一步固定 `setView({direction:'iso'})`；
- *   · 查看页的默认视角**本来就是 iso**（`ViewerCanvas._captureHomeView`），
- *     于是这一步永远空转，而旁白还在说"慢慢转一下"。
- *   · `buildPresetView` 同样会下发"已经开着"的图层 / "已经在"的视角。
- *
- * 这里补的是一道**通用护栏**：先按当前快照模拟，只保留真的会改变画面的动作；
- * 一步里全被剪掉就整步不生成。视角这一步还多一条：
- *   - 目标方向与当前不同 → 保留 `setView`（并换成"换到 X 方向"的旁白）；
- *   - 已经在该方向 → **改成 `setRotation` 转到另一个角度**，而不是静默空转。
- *     `setRotation` 不重置缩放/平移，所以它仍应排在最后（与 setView 同一纪律）。
- *
- * ★ 为什么以 `rotation.thetaDeg/phiDeg` 为基准挑角度：`getSnapshot()` 直接给出
- *   晶体自身旋转（见 facade 的说明），不必从四元数反算；在当前 theta 上加 35°、
- *   phi 固定 22°，既保证与当前不同，又不会把晶体转到"看不见关键位置"的背面。
+ * `buildQuestionView` 在没有当前快照（出题时构造）时的目标角度。
+ * ★ 与 scene-state.js 里 `nextRotation` 用的是同一组数：35° / 22° ——
+ *   那里是"在当前 theta 上加 35°"，这里是"从 0 起用 35°"；两处必须一致，
+ *   否则"出题时的题境视图"与"有快照时的题境视图"会长得不一样。
  */
 const ROTATE_BY_DEG = 35
 const ROTATE_TILT_DEG = 22
-/** 判定"已经是这个预置视角"的容差（弧度，约 1.1°） */
-const VIEW_EPS = 0.02
-
-/** 预置视角对应的相机轨道角（与 `ViewerCanvas.setView` 一一对应） */
-const VIEW_ANGLES = {
-  top: { theta: 0, phi: 0.05 },
-  front: { theta: 0, phi: Math.PI / 2 },
-  side: { theta: Math.PI / 2, phi: Math.PI / 2 },
-  iso: { theta: Math.PI / 4, phi: Math.atan(Math.sqrt(2)) },
-}
-
-/** `loadCrystal` 之后的干净教学基线（见 facade.baseLayerPatch） */
-const BASELINE_LAYERS = ['atoms', 'wireframe', 'axes']
-
-/** 数值兜底：非法/缺失时用默认值（快照可能来自旧版本或测试桩） */
-function finiteOr(v, d) {
-  return (typeof v === 'number' && Number.isFinite(v)) ? v : d
-}
-
-/** 角度归一到 [0,360) */
-function normalizeDeg(deg) {
-  return ((deg % 360) + 360) % 360
-}
 
 function round1(n) {
   return Math.round(n * 10) / 10
-}
-
-/** 两个角度（度）是否几乎相同（处理 359° 与 0°） */
-function angleClose(a, b, tol = 1) {
-  const d = Math.abs(normalizeDeg(a) - normalizeDeg(b))
-  return Math.min(d, 360 - d) <= tol
-}
-
-/**
- * 从 `facade.getSnapshot()`（也接受测试里的等价小对象）提取"可见状态"。
- *
- * 只取**会改变画面**的字段：晶体、图层、外观、显隐/高亮、相机方向、晶体自身旋转。
- * 不取 `frustumSize`/`target` 这类复位也会重算的派生量。
- *
- * @returns {Object|null} null = 没有可对照的当前状态（调用方应保留原动作）
- */
-export function stateFromSnapshot(snapshot) {
-  if (!snapshot || typeof snapshot !== 'object') return null
-  const layers = new Set()
-  if (Array.isArray(snapshot.layersOn)) {
-    for (const l of snapshot.layersOn) {
-      if (Object.prototype.hasOwnProperty.call(LAYER_PROPS, l)) layers.add(l)
-    }
-  } else {
-    // 兼容"属性风格"的桩快照（showAtoms / showWireframe …）
-    for (const [friendly, prop] of Object.entries(LAYER_PROPS)) {
-      if (snapshot[prop]) layers.add(friendly)
-    }
-  }
-  // 空隙总开关单独给：关掉它时 octahedral/tetrahedral 存着也不可见
-  if (snapshot.intersticesMasterOn === true) layers.add('interstices')
-  if (snapshot.intersticesMasterOn === false) layers.delete('interstices')
-
-  const vs = (snapshot.view && typeof snapshot.view.theta === 'number')
-    ? snapshot.view
-    : ((snapshot.viewState && typeof snapshot.viewState.theta === 'number') ? snapshot.viewState : null)
-  const rot = snapshot.rotation || {}
-  const hidden = Array.isArray(snapshot.hiddenElements) ? snapshot.hiddenElements : []
-  const hi = snapshot.highlightElements
-  return {
-    crystalId: String((snapshot.crystal && snapshot.crystal.id) || snapshot.crystalId || ''),
-    layers,
-    opacity: finiteOr(snapshot.opacity, 0),
-    atomScale: finiteOr(snapshot.atomScale, 1),
-    stickRadius: finiteOr(snapshot.stickRadius, 0.08),
-    cellDisplayMode: snapshot.cellDisplayMode || 'conventional',
-    hiddenElements: hidden.slice(),
-    highlight: Array.isArray(hi) ? hi.slice() : (hi ? [hi] : []),
-    view: vs ? { theta: vs.theta, phi: vs.phi } : null,
-    rotation: {
-      thetaDeg: normalizeDeg(finiteOr(rot.thetaDeg, 0)),
-      phiDeg: Math.min(180, Math.max(0, finiteOr(rot.phiDeg, 0))),
-    },
-    autoRotate: !!snapshot.autoRotate,
-  }
-}
-
-function cloneState(st) {
-  return {
-    ...st,
-    layers: new Set(st.layers),
-    hiddenElements: st.hiddenElements.slice(),
-    highlight: st.highlight.slice(),
-    view: st.view ? { ...st.view } : null,
-    rotation: { ...st.rotation },
-  }
-}
-
-/** 当前**真正看得见**的图层签名（子层受总开关约束；原子标签受原子约束） */
-function layerSignature(st) {
-  const out = []
-  for (const k of Object.keys(LAYER_PROPS)) {
-    if (!st.layers.has(k)) continue
-    if ((k === 'octahedral' || k === 'tetrahedral') && !st.layers.has('interstices')) continue
-    if (k === 'atomLabels' && !st.layers.has('atoms')) continue
-    out.push(k)
-  }
-  return out.join('|')
-}
-
-const BASELINE_SIGNATURE = BASELINE_LAYERS.join('|')
-
-/** `loadCrystal` 会不会改变可见状态（同晶体 + 已是干净基线 ⇒ 不会） */
-function loadCrystalChanges(st, crystalId) {
-  if (st.crystalId !== crystalId) return true
-  if (layerSignature(st) !== BASELINE_SIGNATURE) return true
-  if (Math.abs(st.opacity) > 1e-6) return true
-  if (Math.abs(st.atomScale - 1) > 1e-6) return true
-  if (Math.abs(st.stickRadius - 0.08) > 1e-6) return true
-  if (st.cellDisplayMode !== 'conventional') return true
-  if (st.hiddenElements.length) return true
-  if (st.highlight.length) return true
-  return false
-}
-
-/** 模拟 `loadCrystal` 的实际效果（换晶体时相机回到 iso、自身旋转归零） */
-function applyLoadCrystal(st, crystalId) {
-  const changedCrystal = st.crystalId !== crystalId
-  st.crystalId = crystalId
-  st.layers = new Set(BASELINE_LAYERS)
-  st.opacity = 0
-  st.atomScale = 1
-  st.stickRadius = 0.08
-  st.cellDisplayMode = 'conventional'
-  st.hiddenElements = []
-  st.highlight = []
-  if (changedCrystal) {
-    st.view = { ...VIEW_ANGLES.iso }
-    st.rotation = { thetaDeg: 0, phiDeg: 0 }
-  }
-}
-
-/** 只保留**真的会改变存储状态**的图层键（避免把没变的开关也写进动作） */
-function changedLayerPatch(st, layers) {
-  const patch = {}
-  for (const k of Object.keys(LAYER_PROPS)) {
-    if (!layers || !Object.prototype.hasOwnProperty.call(layers, k)) continue
-    const want = layers[k] !== false
-    if (st.layers.has(k) !== want) patch[k] = want
-  }
-  return patch
-}
-
-/**
- * 模拟一次 `setLayers`（经适配器逐层走 `_onLayerChange`，含两处联动）：
- *   · 打开 latticePoints 会强制关掉 atoms/atomLabels；关掉它会把 atoms 打开；
- *   · 关掉 atoms 会连带关掉 atomLabels。
- * @returns {boolean} 这次 patch 是否改变了**可见**图层
- */
-function applyLayerPatch(st, patch) {
-  const before = layerSignature(st)
-  for (const k of Object.keys(LAYER_PROPS)) {
-    if (!Object.prototype.hasOwnProperty.call(patch, k)) continue
-    const want = patch[k] !== false
-    if (want) st.layers.add(k)
-    else st.layers.delete(k)
-    if (k === 'latticePoints') {
-      if (want) {
-        st.layers.delete('atoms')
-        st.layers.delete('atomLabels')
-      } else {
-        st.layers.add('atoms')
-      }
-    }
-    if (k === 'atoms' && !want) st.layers.delete('atomLabels')
-  }
-  return before !== layerSignature(st)
-}
-
-/** 当前相机是否已经在该预置方向上 */
-function viewChanges(st, direction) {
-  const target = VIEW_ANGLES[direction]
-  if (!target) return true
-  if (!st.view) return true
-  return Math.abs(st.view.theta - target.theta) > VIEW_EPS
-    || Math.abs(st.view.phi - target.phi) > VIEW_EPS
-}
-
-function applySetView(st, direction) {
-  const target = VIEW_ANGLES[direction]
-  st.view = { theta: target.theta, phi: target.phi }
-  // `ViewerCanvas.setView` 会把晶体自身旋转归零（见该方法的说明）
-  st.rotation = { thetaDeg: 0, phiDeg: 0 }
-}
-
-function rotationSame(a, b) {
-  return angleClose(a.thetaDeg, b.theta, 1.5)
-    && Math.abs(a.phiDeg - b.phi) <= 1.5
-}
-
-/** 在当前晶体自身旋转上加 35°、phi 固定 22°，得到一个"一定不同"的角度 */
-function nextRotation(st) {
-  const base = st && st.rotation ? st.rotation.thetaDeg : 0
-  const phi = ROTATE_TILT_DEG
-  let theta = round1(normalizeDeg(base + ROTATE_BY_DEG))
-  // 理论上加 35° 不会回到原点；这里仍兜一层，防止 359.9° 之类的舍入
-  if (angleClose(theta, base, 0.5) && Math.abs(phi - st.rotation.phiDeg) < 0.5) {
-    theta = round1(normalizeDeg(theta + ROTATE_BY_DEG))
-  }
-  return { theta, phi }
-}
-
-function applySetRotation(st, target) {
-  st.rotation = {
-    thetaDeg: normalizeDeg(finiteOr(target.theta, 0)),
-    phiDeg: Math.min(180, Math.max(0, finiteOr(target.phi, 0))),
-  }
 }
 
 /** 转到指定角度的旁白（不再说"慢慢转"——那是自动旋转的措辞） */

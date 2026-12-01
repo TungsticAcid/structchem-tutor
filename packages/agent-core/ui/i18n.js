@@ -141,6 +141,18 @@ export const zh = {
   '未执行': '未执行',
   '参数不合法': '参数不合法',
   '{n} 个动作未执行': '{n} 个动作未执行',
+  /**
+   * ★★ 2026-12-01（演示对账上屏）：入队前的「旁白 ↔ 状态」对账会剪掉"与当前画面
+   * 相同"的步、并在旁白承诺落空时给提醒。两者都必须以**中性**口吻出现：
+   *   · 剪掉的步不是"被拒"，画面本来就是这样 —— 说「画面未变，已略过」，不要标红；
+   *   · 承诺落空是模型该补的，不是学生做错了什么 —— 括号内一句说明即可。
+   */
+  '画面未变，已略过': '画面未变，已略过',
+  '这些动作与当前画面相同，画面不会有变化': '这些动作与当前画面相同，画面不会有变化',
+  '这批动作与当前画面相同，画面没有变化（未排演示）': '这批动作与当前画面相同，画面没有变化（未排演示）',
+  '（旁白提到的「{what}」没有对应动作）': '（旁白提到的「{what}」没有对应动作）',
+  '（参数被截断，已排入完整的前 {n} 步）': '（参数被截断，已排入完整的前 {n} 步）',
+  '并排对比': '并排对比',
 
   // ---- 「引用这一步」写进输入框的那句话（textarea 的 value，不是文本节点）----
   '【整改演示】演示 #{id} 的第 {index} 步（共 {total} 步）{what}':
@@ -264,6 +276,13 @@ export const en = {
   '未执行': 'Not run',
   '参数不合法': 'invalid parameters',
   '{n} 个动作未执行': '{n} actions were not executed',
+  '画面未变，已略过': 'no change on screen — skipped',
+  '这些动作与当前画面相同，画面不会有变化': 'these actions match the current view; nothing would change on screen',
+  '这批动作与当前画面相同，画面没有变化（未排演示）':
+    'these actions match the current view, so nothing changed on screen (no demo queued)',
+  '（旁白提到的「{what}」没有对应动作）': '(the narration mentions "{what}" but no matching action is in this step)',
+  '（参数被截断，已排入完整的前 {n} 步）': '(the arguments were cut off; the first {n} complete steps were queued)',
+  '并排对比': 'side-by-side comparison',
 
   // ---- 「引用这一步」----
   '【整改演示】演示 #{id} 的第 {index} 步（共 {total} 步）{what}':

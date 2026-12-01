@@ -56,6 +56,21 @@ console.log('【① 契约合规】')
   f.detach()
   ok(f.canApplyActions() === false, 'detach 后 canApplyActions 回到 false')
   ok(f.getSnapshot().attached === false, 'detach 后快照标记为未附着')
+
+  // ---- 演示对账语义（sceneSemantics）：中枢剪空步/查承诺靠它 ----
+  const sem = f.sceneSemantics
+  ok(!!sem && typeof sem.stateFromSnapshot === 'function' && Array.isArray(sem.promiseRules),
+    'facade 提供 sceneSemantics（中枢对账靠它）')
+  ok(sem.stateFromSnapshot(f.getSnapshot()) === null,
+    '未附着运行时没有可对账的画面（返回 null，中枢保留原动作）')
+  f.attach({ getState: () => ({ n: 2, l: 1, m: 0, render: 'surface', particleCount: 2000 }), applyAction: () => ({ ok: true }), onAction: () => () => {} })
+  const ost = sem.stateFromSnapshot(f.getSnapshot())
+  ok(!!ost && typeof sem.signature(ost) === 'string', '附着后快照能读成可见状态')
+  const same = sem.applyAction(ost, { action: 'setRenderMode', params: { mode: 'surface' } })
+  ok(same.changed === false, '把已经是的渲染模式再设一次 → changed:false（空步可被剪）')
+  const diff = sem.applyAction(ost, { action: 'setRenderMode', params: { mode: 'points' } })
+  ok(diff.changed === true, '真正换渲染模式 → changed:true')
+  f.detach()
 }
 
 // ---------------------------------------------------------------- ② 取值域

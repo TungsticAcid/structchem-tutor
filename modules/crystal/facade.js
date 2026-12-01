@@ -26,6 +26,8 @@ import { crystalCaps } from './capabilities.js'
 // 演示脚本是**模块自己的内容**（"NaCl 六步演示"、"以 Cu 型看空隙"…）。
 // 播放能力（分镜队列）在中枢，二者分得很干净——见契约的 demos 字段说明。
 import { DEMO_SCRIPTS, demoById, demoManifest } from './demo/scripts.js'
+// ★ 演示对账用的可见状态语义（与 quiz/preset-view.js 共用同一套状态原语）
+import { createSceneSemantics } from './scene-state.js'
 
 /**
  * 该动作是否打开了"练习中不该打开"的图层；是则返回那个图层的友好名。
@@ -793,6 +795,16 @@ export function createCrystalFacade(opts = {}) {
       /** 图层教学说明（**给模型**，也作界面悬浮说明）——取用时过语言（见下 getter） */
       get layerNotes() { return trDeep(LAYER_NOTES) },
     },
+    /**
+     * **可见状态语义**（契约可选项）：中枢在演示入队前用它做「旁白 ↔ 状态」对账
+     * （`packages/agent-core/core/step-audit.js`）。
+     *
+     * 为什么放在模块而不是中枢：什么算"看得见的变化"是晶体模块的知识（图层联动、
+     * 空隙总开关、相机复位…）。中枢只负责"逐步模拟、剪空步、查承诺"这套与学科
+     * 无关的流程；状态模型由模块注入，接第二个模块时中枢一行都不用改。
+     * ★ 状态原语与「去看结构」的护栏同源（`modules/crystal/scene-state.js`）。
+     */
+    sceneSemantics: createSceneSemantics(),
     /** 模块自己的小参数（声明式 schema，可直接喂给 ui-kit 的 settings-popup） */
     settings: [
       { key: 'atomScale', label: '原子缩放', type: 'range', min: APPEARANCE_RANGES.atomScale[0], max: APPEARANCE_RANGES.atomScale[1], step: 0.1, unit: '×', hint: '讲密堆积时调小一点更容易看清层序' },

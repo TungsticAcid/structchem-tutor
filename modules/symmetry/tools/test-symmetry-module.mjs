@@ -45,6 +45,23 @@ console.log('【① 契约合规】')
     JSON.stringify(r.warnings))
 }
 
+console.log('\n【①b 演示对账语义（sceneSemantics）：中枢剪空步/查承诺靠它】')
+{
+  const sem = facade.sceneSemantics
+  check('facade 提供 sceneSemantics', !!sem && typeof sem.stateFromSnapshot === 'function'
+    && Array.isArray(sem.promiseRules))
+  const snap = facade.getSnapshot()
+  const st = sem.stateFromSnapshot(snap)
+  check('本模块快照能读成可见状态', !!st && typeof sem.signature(st) === 'string')
+  check('别的模块的快照不套用本模块语义（返回 null）',
+    sem.stateFromSnapshot({ module: 'crystal', layersOn: [] }) === null)
+  const again = sem.applyAction(st, { action: 'setAtomLabelsVisible', params: { visible: snap.showAtomLabels } })
+  check('把已经是的开关再设一次 → changed:false（空步可被剪掉）', again.changed === false,
+    JSON.stringify(again.changed))
+  const flip = sem.applyAction(st, { action: 'setAtomLabelsVisible', params: { visible: !snap.showAtomLabels } })
+  check('真正改开关 → changed:true', flip.changed === true)
+}
+
 console.log('\n【② canApplyActions 恒真（本模块的定义性特征）】')
 {
   const v = BREAK ? false : facade.canApplyActions()

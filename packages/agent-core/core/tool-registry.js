@@ -29,6 +29,7 @@
 import '../i18n.js'
 import { t } from '../../i18n/index.js'
 import { resolveTools } from '../nodes/constraints.js'
+import { recoverTruncatedActions } from './args-repair.js'
 
 /**
  * 创建工具注册表。
@@ -172,14 +173,30 @@ export function createToolRegistry(opts = {}) {
     if (typeof fn !== 'function') return { error: t('agent.tool.notImplemented', { name }) }
 
     let args
+    /**
+     * ★★ 2026-12-01（30 题评测：演示题里 1/4 命中"参数被截断 → 整批归零 → 模型
+     *   逐字重发"）：解析失败时先试图**抢救完整的前缀**（见 core/args-repair.js）。
+     *
+     * 只对 `applySceneActions` 做：它的参数是一条 step 数组，天然有"前 k 步完整"
+     * 这个可用的部分；别的工具的参数是一个整体，救出半截没有意义。
+     * 抢救成功后调用 handler 时多带一个 `meta.recovered`（工具层据此在回执里写
+     * `partial:true` / `truncatedAt`）——**不改 args 的形状**，其他 handler 不受影响。
+     */
+    let recovered = null
     try {
       args = typeof argsJson === 'string' ? JSON.parse(argsJson || '{}') : (argsJson || {})
     } catch (e) {
-      return { error: t('agent.tool.badJson', { msg: (e && e.message) }) }
+      let rec = null
+      if (name === 'applySceneActions' && typeof argsJson === 'string') {
+        try { rec = recoverTruncatedActions(argsJson) } catch (e2) { rec = null }
+      }
+      if (!rec) return { error: t('agent.tool.badJson', { msg: (e && e.message) }) + t('agent.tool.badJsonHint') }
+      args = { actions: rec.actions }
+      recovered = rec
     }
 
     try {
-      const r = await fn(args)
+      const r = await fn(args, recovered ? { recovered } : undefined)
       return r == null ? { ok: true } : r
     } catch (err) {
       return { error: t('agent.tool.execError', { msg: (err && err.message ? err.message : String(err)) }) }

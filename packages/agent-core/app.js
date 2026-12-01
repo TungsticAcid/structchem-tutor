@@ -39,6 +39,8 @@ import { createToolRegistry } from './core/tool-registry.js'
 // ★ 通用计算（安全表达式求值 + 实对称矩阵本征值）。放在中枢而不是某个模块：
 //   "把数值算对"与具体学科无关，轨道/对称/晶体三个模块都要用（见 core/calc.js 头注释）。
 import { evaluateExpression, eigenSymmetric } from './core/calc.js'
+// ★ 演示入队前的「旁白 ↔ 画面状态」对账（模块无关的流程；状态模型由各模块注入）
+import { auditSteps, remapPerAction } from './core/step-audit.js'
 import { buildNodePrompt, listNodes, NODES, GRANT_CLASSES } from './nodes/constraints.js'
 // ★ 契约已提升为独立包（packages/module-contract/），此处用固定深度的相对路径引用
 //   ——不用 alias，是为了让 packages/ 被原样复制到下游镜像时这条路径依然成立。
@@ -384,12 +386,91 @@ export function createShellTools(ctx) {
         order: t('agent.tool.solve.order'),
       }
     },
-    async applySceneActions(p) {
+    async applySceneActions(p, meta) {
       const a = active()
       if (!a) return noModule
       // 校验由模块自己负责（它才知道参数取值范围），队列由分镜引擎负责。
       // 工具层**只做转发**——否则回退/快照/闸门都要再实现一遍。
       const actions = (p && p.actions) || []
+      /**
+       * ★★ 2026-12-01（30 题评测：演示正确 9 / 有误 5 / 未排 16，其中"说了没做"
+       *   与"空步"是最要命的两类）：入队前先做一次「旁白 ↔ 画面状态」对账。
+       *
+       * 为什么必须在**入队前**：动作落到视图上就收不回来了。这里只读快照、
+       * 在内存里模拟每一步（`facade.sceneSemantics` 提供状态模型），
+       *   · 整步零变化 → 从序列里剪掉，并在回执里如实说"与当前画面相同"；
+       *   · 旁白承诺了、动作里没有 → 不阻断，但回执给出 `missing` / 警告。
+       * 模块没提供 sceneSemantics、快照缺失、或对账自己抛错时**原样放行**——
+       * 如实的降级，绝不假装"已经对过账"。
+       */
+      let audit = null
+      try {
+        audit = auditSteps(actions, {
+          snapshot: typeof a.facade.getSnapshot === 'function' ? a.facade.getSnapshot() : null,
+          semantics: a.facade.sceneSemantics,
+        })
+      } catch (e) { audit = null }
+      const audited = !!(audit && audit.usable)
+      const kept = audited ? audit.steps : actions
+      const recovered = (meta && meta.recovered) ? meta.recovered : null
+
+      /** 回执里给模型/面板的"对账说明"（只有真发生了才写，避免噪声） */
+      const auditNotes = []
+      if (audited && audit.cleaned) {
+        auditNotes.push(t('agent.audit.cleanedNote', { n: audit.cleaned }))
+      }
+      if (audited && audit.pruned.length) {
+        auditNotes.push(t('agent.audit.prunedNote', {
+          n: audit.pruned.length,
+          steps: audit.pruned.map((x) => x.index + 1).join('/'),
+          kept: kept.length,
+        }))
+      }
+      for (const w of (audited ? audit.warnings : [])) {
+        auditNotes.push(t('agent.audit.promiseNote', {
+          step: w.index + 1,
+          speech: String(w.speech || '').slice(0, 40),
+          action: w.action,
+          critical: w.critical ? t('agent.audit.criticalSuffix') : '',
+        }))
+      }
+      if (recovered) {
+        auditNotes.push(recovered.truncatedAt
+          ? t('agent.tool.applySceneActions.partial', {
+            step: recovered.truncatedAt.step,
+            action: recovered.truncatedAt.action,
+            kept: kept.length,
+          })
+          : t('agent.tool.applySceneActions.partialEnd', { kept: kept.length }))
+      }
+
+      /**
+       * 整批都是"与当前画面相同"的动作 ⇒ **不入队**，如实回执。
+       * ★ 不能只是 `applySequence([])` 了事：那样回执只说"排好 0 步"，
+       *   模型会以为是自己参数写错，下一轮照抄重发（评测里正是这么循环的）。
+       */
+      if (audited && !kept.length && actions.length) {
+        return {
+          queued: 0,
+          accepted: 0,
+          failed: [],
+          totalSteps: 0,
+          skipped: audit.pruned.length,
+          cleaned: audit.cleaned,
+          missing: audit.missing,
+          noop: true,
+          perAction: remapPerAction([], [], audit.pruned, actions),
+          // 参数本来就被截断过：这一段也要如实带出去，否则模型以为"整条都发成功了"
+          ...(recovered ? {
+            partial: true,
+            truncatedAt: recovered.truncatedAt,
+            actions: kept,
+          } : {}),
+          note: t('agent.audit.allNoop', { n: actions.length }) + ' '
+            + t('agent.tool.applySceneActions.hint'),
+        }
+      }
+
       /**
        * ★★ 整批绑定到**下发时所在的模块**（用户报：思考中切回门户 ⇒ 动作请求失败）。
        *   以前步骤不带模块，播放时只能拿"此刻的模块"去套 —— 用户一切板块就套错，
@@ -397,7 +478,16 @@ export function createShellTools(ctx) {
        *   ★ 用 sceneModuleId() 而不是 activeId：用户在门户页时 activeId 为 null，
        *     但动作仍然属于他刚离开的那个模块（宿主记着"最近一个场景模块"）。
        */
-      const r = await ctx.storyboard.applySequence(actions, { module: sceneModuleId() })
+      const r = await ctx.storyboard.applySequence(kept, { module: sceneModuleId() })
+      /**
+       * ★ `perAction` 的下标必须与**面板显示的那份动作清单**对齐：
+       *   · 正常情况：面板显示模型原始参数 ⇒ 重排回原始下标（剪掉的步也在里面）；
+       *   · 参数被截断（partial）：面板显示回执里的 `actions`（抢救入队的那一批）
+       *     ⇒ 直接沿用分镜的受理表，它天然与入队批次一一对应。
+       */
+      const perAction = (audited && !recovered)
+        ? remapPerAction(r.perAction, audit.srcIndexes, audit.pruned, actions)
+        : r.perAction
       return {
         queued: r.queued || 0,
         accepted: r.accepted || 0,
@@ -418,8 +508,17 @@ export function createShellTools(ctx) {
          *      "同类处理器只改了一处"。）
          */
         demoId: r.demoId,
-        perAction: r.perAction,
-        note: (r.note || '') + ' ' + t('agent.tool.applySceneActions.hint'),
+        perAction,
+        /** 对账结果：剪了几步、摘了几个空转动作、关键承诺缺了什么（并排/对比 → openCompareView） */
+        ...(audited ? { skipped: audit.pruned.length, cleaned: audit.cleaned, missing: audit.missing } : {}),
+        /** 参数被截断后抢救入队的那一批（面板据此重建气泡与演示记录） */
+        ...(recovered ? {
+          partial: true,
+          truncatedAt: recovered.truncatedAt,
+          actions: kept,
+        } : {}),
+        note: [r.note, t('agent.tool.applySceneActions.hint')]
+          .concat(auditNotes).filter(Boolean).join(' '),
       }
     },
 

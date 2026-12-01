@@ -2009,6 +2009,52 @@ section('panel：界面故障防护（rAF 合帧 / finish 掐帧 / 空正文诊�
       await p4
     }
 
+    // ---- ★ 对账结果上屏：空步用**中性**提示、承诺缺失给一句括号说明 ----
+    /**
+     * ★★ 2026-12-01（演示对账）：`skipped` / `missing` 是回执里的新字段，面板必须把它
+     *   落到气泡上——但口径要**中性**：
+     *     · 空步不是"被拒"，画面本来就是这样 ⇒ 说「画面未变，已略过」，不标红；
+     *     · 承诺缺失是模型该补的 ⇒ 一句括号说明（学生不必看到 openCompareView 这种工具名）。
+     */
+    {
+      panel.setInput('这一步画面不会变')
+      const p5 = panel.send()
+      capturedHandlers.onToolCall({
+        name: 'applySceneActions',
+        args: {
+          actions: [
+            { action: 'setLayer', params: { layer: 'atoms', visible: true } },
+            { action: 'highlightAtoms', params: { elements: ['Na'] } },
+          ],
+        },
+        round: 1,
+      })
+      capturedHandlers.onToolResult({
+        name: 'applySceneActions',
+        result: {
+          demoId: 'd9', totalSteps: 1, queued: 1, skipped: 1,
+          missing: ['openCompareView'],
+          perAction: [
+            { i: 0, action: 'setLayer', noop: true },
+            { i: 1, action: 'highlightAtoms', ok: true, stepIndex: 0 },
+          ],
+        },
+        round: 1,
+      })
+      const rows = collect(msgs, 'div').filter((x) => hasClass(x, 'agent-act-row'))
+      const noopRow = rows.find((r) => collect(r, 'span').some((s) => hasClass(s, 'agent-act-noop')))
+      const noopSpan = noopRow && collect(noopRow, 'span').find((s) => hasClass(s, 'agent-act-noop'))
+      check('★ 空步的行用中性提示「画面未变，已略过」（不标红、不说"未执行"）',
+        !!noopSpan && /画面未变/.test(noopSpan.textContent) && !/未执行/.test(noopSpan.textContent),
+        String(noopSpan && noopSpan.textContent))
+      const hint = collect(msgs, 'div').find((x) => hasClass(x, 'agent-act-hint'))
+      check('★ 承诺缺失在气泡上以中性提示标出，且不出现工具名',
+        !!hint && /并排/.test(hint.textContent) && !/openCompareView/.test(hint.textContent),
+        String(hint && hint.textContent))
+      capturedHandlers.onDone({ ok: true, aborted: false, finishReason: 'stop' })
+      await p5
+    }
+
     // ---- destroy 解绑订阅（防反复进出页面时累积）----
     check('destroy 前有订阅', progressHooks.length === 1)
     panel.destroy()
@@ -2051,6 +2097,8 @@ section('module-contract：模块接入契约')
     prompts: { role: '...' },
     perception: { fieldLabels: { a: '切换示例' } },
     demos: { list: () => [], byId: () => null, manifest: () => [] },
+    // ★ 演示对账用的可见状态语义（契约可选项）：缺了它中枢就**不对账**（如实降级）
+    sceneSemantics: { stateFromSnapshot: () => null, signature: () => '', applyAction: (s) => ({ state: s, changed: true }) },
     getInteractionTrace: () => ({ idleMs: 0 }),
   }
   const rGood = assertModuleContract(good, { label: 'good' })
@@ -3455,6 +3503,235 @@ section('calc / solve：通用计算（安全求值 + 实对称矩阵本征值�
     !!eigenSymmetric([[1, 2], [3, 4]]).error)
   check('solve 拒绝非方阵', !!eigenSymmetric([[1, 2, 3], [4, 5, 6]]).error)
   check('solve 拒绝非数字元素', !!eigenSymmetric([[1, 'x'], [2, 3]]).error)
+}
+
+// ============================================================================
+section('演示入队前的对账（step-audit）：剪空步 / 承诺缺失 / 截断抢救')
+// ============================================================================
+/**
+ * ★★ 2026-12-01（30 题评测：演示正确 9 / 有误 5 / 未排 16）：
+ *   三条最要命的演示缺陷都发生在**入队之前**——
+ *     · 空步（旁白说"把离子淡出去"，画面逐像素不变）；
+ *     · 说了没做（旁白说"离子显回来 / 并排 Cu"，actions 里没有对应动作）；
+ *     · 参数被截断后整批归零，模型只能逐字重发。
+ *   这一节用**与学科无关的桩语义**守住引擎本身；晶体/轨道/点群各自的语义
+ *   （什么算可见变化）由各模块的测试守，见 test-crystal-module.mjs。
+ */
+{
+  const { auditSteps, remapPerAction } = await import('../core/step-audit.js')
+  const { recoverTruncatedActions } = await import('../core/args-repair.js')
+
+  /** 最小语义桩：两个"可见状态"——图层集合与按元素隐藏集合 */
+  const stubSemantics = {
+    stateFromSnapshot: (s) => (s && s.module === 'stub'
+      ? { layers: new Set(s.layersOn || []), hidden: new Set(s.hidden || []) }
+      : null),
+    signature: (st) => JSON.stringify({ layers: [...st.layers].sort(), hidden: [...st.hidden].sort() }),
+    applyAction: (st, a) => {
+      const p = (a && a.params) || {}
+      const next = { layers: new Set(st.layers), hidden: new Set(st.hidden) }
+      if (a.action === 'setLayer') {
+        if (p.visible === false) next.layers.delete(p.layer); else next.layers.add(p.layer)
+      } else if (a.action === 'hide') {
+        if (p.visible === false) next.hidden.add(p.element); else next.hidden.delete(p.element)
+      } else {
+        // 快照证明不了的动作（并排对比、换页…）：保守按"会变"
+        return { state: st, changed: true }
+      }
+      const sig = (x) => JSON.stringify({ l: [...x.layers].sort(), h: [...x.hidden].sort() })
+      return { state: next, changed: sig(next) !== sig(st) }
+    },
+    promiseRules: [
+      { id: 'compare', pattern: /并排|对比/, needs: ['openCompareView'], critical: true },
+      { id: 'highlight', pattern: /点亮|高亮/, needs: ['highlightAtoms'] },
+    ],
+  }
+  const snap = { module: 'stub', layersOn: ['atoms'], hidden: [] }
+
+  // ---- ① 空步剪除 ----
+  const r1 = auditSteps([
+    { speech: '把原子图层再打开一次', action: 'setLayer', params: { layer: 'atoms', visible: true } },
+    { speech: '把钠离子藏起来', action: 'hide', params: { element: 'Na', visible: false } },
+    { speech: '把铯离子也藏起来', action: 'hide', params: { element: 'Cs', visible: false } },
+  ], { snapshot: snap, semantics: stubSemantics })
+  check('已开启的图层再开一次 → 该步被判为空步并剪掉',
+    r1.usable === true && r1.pruned.length === 1 && r1.pruned[0].index === 0,
+    JSON.stringify(r1.pruned))
+  check('剪掉空步后其余步骤仍按原顺序入队（srcIndexes 指向原始下标）',
+    r1.steps.length === 2 && r1.srcIndexes.join(',') === '1,2', JSON.stringify(r1.srcIndexes))
+
+  // ---- ② 整批都空 → steps 为空（app.js 据此不入队并如实回执）----
+  const r2 = auditSteps([
+    { speech: '原子本来就在', action: 'setLayer', params: { layer: 'atoms', visible: true } },
+    { speech: '点阵点数一下', action: 'hide', params: { element: 'Na', visible: true } },
+  ], { snapshot: snap, semantics: stubSemantics })
+  check('整批动作都与当前画面相同 → 剪完为空（不是"照旧入队 0 步"）',
+    r2.usable === true && r2.steps.length === 0 && r2.pruned.length === 2,
+    `steps=${r2.steps.length} pruned=${r2.pruned.length}`)
+
+  // ---- ③ 承诺缺失：并排/对比 → missing（关键）；点亮 → 只警告 ----
+  const r3 = auditSteps([
+    {
+      speech: '最后并排 Cu 对比一下八面体空隙',
+      action: 'hide',
+      params: { element: 'Cs', visible: false },
+    },
+  ], { snapshot: snap, semantics: stubSemantics })
+  check('旁白说「并排/对比」而动作里没有 openCompareView → missing 里点名',
+    r3.missing.indexOf('openCompareView') >= 0, JSON.stringify(r3.missing))
+  check('关键承诺缺失只警告、不阻断（这一步仍照常入队）',
+    r3.warnings.length === 1 && r3.warnings[0].critical === true && r3.steps.length === 1,
+    JSON.stringify(r3.warnings))
+  const r3b = auditSteps([
+    { speech: '我把阳离子点亮，数一数周围有几个', action: 'setLayer', params: { layer: 'bonds', visible: false } },
+  ], { snapshot: snap, semantics: stubSemantics })
+  check('非关键承诺（点亮）只给警告、不进 missing',
+    r3b.warnings.some((w) => w.rule === 'highlight') && r3b.missing.length === 0,
+    JSON.stringify({ w: r3b.warnings, m: r3b.missing }))
+
+  // ---- ④ 非承诺旁白不误报 ----
+  const r4 = auditSteps([
+    { speech: '顶点那颗球，你数到的是整颗，还是只算八分之一？', action: 'hide', params: { element: 'Cs', visible: false } },
+    { speech: '这一步把钠离子藏起来', action: 'hide', params: { element: 'Na', visible: false } },
+  ], { snapshot: snap, semantics: stubSemantics })
+  check('陈述句/无承诺动词的旁白不产生任何警告（不误报）',
+    r4.warnings.length === 0 && r4.missing.length === 0, JSON.stringify(r4.warnings))
+
+  // ---- ⑤ 承诺已兑现 → 不报 ----
+  const r5 = auditSteps([
+    {
+      speech: '我把 Cu 并排打开，右侧开八面体空隙',
+      actions: [
+        { action: 'openCompareView', params: { a: 'naCl', b: 'fcc' } },
+        { action: 'setLayer', params: { layer: 'bonds', visible: false } },
+      ],
+    },
+  ], { snapshot: snap, semantics: stubSemantics })
+  check('同一步里有 openCompareView → 并排承诺算兑现，missing 为空',
+    r5.missing.length === 0 && r5.warnings.length === 0, JSON.stringify({ w: r5.warnings, m: r5.missing }))
+  check('一步多动作里，空转的那个动作被摘掉、有效的保留（不会把整步剪掉）',
+    r5.steps.length === 1 && r5.steps[0].actions.length === 1
+      && r5.steps[0].actions[0].action === 'openCompareView', JSON.stringify(r5.steps))
+
+  // ---- ⑥ 没有语义/快照 ⇒ 不对账、原样放行（如实降级）----
+  const raw0 = [{ speech: '随便', action: 'setLayer', params: { layer: 'atoms', visible: true } }]
+  const r6 = auditSteps(raw0, { snapshot: null, semantics: null })
+  check('没有 sceneSemantics 时不假装对过账（usable=false、动作原样保留）',
+    r6.usable === false && r6.steps.length === 1 && r6.pruned.length === 0)
+
+  // ---- ⑦ perAction 重排：面板气泡第 i 行必须对上模型的第 i 个动作 ----
+  const rawActs = [
+    { speech: 'a（空步）', action: 'setLayer', params: { layer: 'bonds', visible: false } },
+    { speech: 'b', action: 'hide', params: { element: 'Cs', visible: false } },
+    { speech: 'c', action: 'hide', params: { element: 'Na', visible: false } },
+  ]
+  const r7 = auditSteps(rawActs, { snapshot: snap, semantics: stubSemantics })
+  // 引擎只回"剪过后"的 perAction（下标 0/1），重排后应变成原始下标 1/2 + 被剪的 0 标 noop
+  const remapped = remapPerAction([{ i: 0, ok: true, stepIndex: 0 }, { i: 1, ok: true, stepIndex: 1 }],
+    r7.srcIndexes, r7.pruned, rawActs)
+  check('perAction 重排回模型原始下标（被剪的那一项标 noop，不标"未执行"）',
+    remapped.length === 3 && remapped[0].i === 0 && remapped[0].noop === true
+      && remapped[1].i === 1 && remapped[1].ok === true && remapped[2].i === 2,
+    JSON.stringify(remapped))
+
+  // ---- ⑧ 截断 JSON：抢救完整的前 n 步 + 精确 reported 断点 ----
+  const truncated = '{"actions":[' +
+    '{"speech":"第一步：只看点阵点","action":"setLayer","params":{"layer":"latticePoints","visible":true}},' +
+    '{"speech":"第二步：把铯离子藏起来","actions":[{"action":"setLayer","params":{"layer":"wireframe","visible":false}},{"action":"hide","params":{"element":"Cs","visible":false}}]},' +
+    '{"speech":"第三步：数点阵点","actions":[{"action":"hide","params":{"element":"Na","visible":false}},{"action":"setLayer","params":{"layer":"bonds","visib'
+  const rec = recoverTruncatedActions(truncated)
+  check('截断的 applySceneActions 参数能抢救出完整的前 2 步',
+    !!rec && rec.actions.length === 2 && rec.actions[0].speech === '第一步：只看点阵点',
+    JSON.stringify(rec && rec.actions.map((a) => a.speech)))
+  check('回执定位到「第 3 步第 2 个动作处被截断」（1 起）',
+    !!rec && rec.truncatedAt.step === 3 && rec.truncatedAt.action === 2,
+    JSON.stringify(rec && rec.truncatedAt))
+  check('一步都没完整时不硬凑（返回 null，仍按原来的 JSON 错误回执）',
+    recoverTruncatedActions('{"actions":[{"speech":"第一') === null)
+  check('合法 JSON 不走抢救（避免把正常参数当成截断）',
+    recoverTruncatedActions(JSON.stringify({ actions: [{ speech: 'x', action: 'setLayer', params: {} }] })) === null)
+
+  // ---- ⑨ 端到端：工具层抢救 + 中枢回执（partial / truncatedAt / missing / noop）----
+  const mkShell = (semantics, snapshot, received) => {
+    const sb = {
+      applySequence: async (steps) => {
+        if (received) received.push(steps)
+        const perAction = steps.map((s, i) => ({
+          i,
+          action: s.action || (s.actions || []).map((x) => x.action).filter(Boolean).join('+'),
+          ok: true,
+          stepIndex: i,
+        }))
+        return {
+          queued: steps.length, accepted: steps.length, failed: [], manual: true,
+          total: steps.length, perAction, demoId: 'd1', note: '已入队',
+        }
+      },
+      state: () => ({ steps: [] }),
+    }
+    const mod = {
+      id: 'stubmod',
+      facade: { getSnapshot: () => snapshot, sceneSemantics: semantics, canApplyActions: () => true },
+    }
+    const shell = createShellTools({
+      getActive: () => mod,
+      getSceneModule: () => mod,
+      sceneModuleId: () => 'stubmod',
+      getModules: () => [mod],
+      storyboard: sb,
+      knowledge: { load: () => null },
+      skills: { load: () => null },
+    })
+    return shell.handlers
+  }
+  const received = []
+  const H = mkShell(stubSemantics, snap, received)
+  // ⑨-a：整批空 → 不入队、回执如实
+  const empty = await H.applySceneActions({
+    actions: [{ speech: '原子本来就在', action: 'setLayer', params: { layer: 'atoms', visible: true } }],
+  })
+  check('整批空：不入队（queued=0），回执带 noop 与说明，并逐行标 noop',
+    empty.queued === 0 && empty.noop === true && received.length === 0
+      && Array.isArray(empty.perAction) && empty.perAction[0].noop === true
+      && /当前画面/.test(String(empty.note)),
+    JSON.stringify({ q: empty.queued, note: String(empty.note).slice(0, 40) }))
+  // ⑨-b：承诺缺失 → 回执 missing
+  const miss = await H.applySceneActions({
+    actions: [{ speech: '并排 Cu 对比空隙', action: 'hide', params: { element: 'Na', visible: false } }],
+  })
+  check('承诺缺失：回执 missing 里点名 openCompareView（模型据此同一步补发）',
+    Array.isArray(miss.missing) && miss.missing.indexOf('openCompareView') >= 0,
+    JSON.stringify(miss.missing))
+  check('承诺缺失不阻断（该步照常入队）', miss.queued === 1 && received.length === 1, String(miss.queued))
+  // ⑨-c：截断抢救 → 回执 partial / truncatedAt / actions（**走真实的工具层解析**）
+  const received2 = []
+  const H2 = mkShell(stubSemantics, snap, received2)
+  const reg = createToolRegistry({
+    tools: {
+      hand: [{
+        type: 'function',
+        function: {
+          name: 'applySceneActions',
+          description: 'stub',
+          parameters: { type: 'object', properties: { actions: { type: 'array' } }, required: ['actions'] },
+        },
+      }],
+    },
+    handlers: { applySceneActions: H2.applySceneActions },
+  })
+  reg.setNode('demo')
+  const partial = await reg.execute('applySceneActions', truncated)
+  check('截断抢救：回执带 partial / truncatedAt（第 3 步第 2 个动作）',
+    partial.partial === true && partial.truncatedAt
+      && partial.truncatedAt.step === 3 && partial.truncatedAt.action === 2,
+    JSON.stringify(partial.truncatedAt))
+  check('截断抢救：回执带"已排入的完整步骤"（面板据此重建气泡）',
+    Array.isArray(partial.actions) && partial.actions.length === 2,
+    String(partial.actions && partial.actions.length))
+  check('截断抢救：只补发剩余部分的指令写进了回执',
+    /补发剩余部分|只补发/.test(String(partial.note)), String(partial.note).slice(0, 80))
+  check('截断抢救：抢救出来的前 2 步真的进了分镜队列',
+    received2.length === 1 && received2[0].length === 2, String(received2.length && received2[0].length))
 }
 
 console.log(`test-core 结果：通过 ${pass} 项，失败 ${fail} 项`)

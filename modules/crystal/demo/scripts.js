@@ -46,7 +46,7 @@ export const DEMO_SCRIPTS = [
       { action: 'setAtomVisibility', params: { element: 'Cl', visible: false }, speech: '暂时把 Cl⁻ 藏起来，只看 Na⁺ 这一套子晶格。' },
       { action: 'setAtomVisibility', params: { element: 'Cl', visible: true }, speech: '把 Cl⁻ 恢复——现在看中心那个 Na⁺，它被 6 个 Cl⁻ 围成正八面体。' },
       { action: 'setView', params: { direction: 'top' }, speech: '换一个晶轴方向再看一次，仍然是 4+2 的格局——说明 6 不是视角造成的错觉。' },
-      { action: 'setView', params: { direction: 'iso' }, speech: '' },
+      { action: 'setView', params: { direction: 'iso' }, speech: '把视角转回等轴测，整体看一眼这个八面体配位。' },
       { action: 'highlightAtoms', params: { elements: [] }, speech: '回到立体视角，取消高亮。6 配位、正八面体构型，这就是 NaCl 型的特点。' },
     ],
   },

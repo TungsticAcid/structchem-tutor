@@ -202,6 +202,22 @@ export const OPTIONAL_METHODS = [
       + '★ 提供它，中枢的 listDemos / playDemo / replayDemo / reviseDemo 才存在；'
       + '不提供则这四个工具**不出现**（而不是出现后报错）。',
   },
+  {
+    name: 'sceneSemantics',
+    kind: 'value',
+    sig: '{ stateFromSnapshot(snapshot) → state|null, signature(state) → string, '
+      + 'applyAction(state, action) → { state, changed }, promiseRules?: Array }',
+    why: '**可见状态语义**：中枢在演示入队前做「旁白 ↔ 状态」对账时用它'
+      + '（剪掉"与当前画面相同"的空步、查"旁白说了但动作里没有"的承诺，'
+      + '见 packages/agent-core/core/step-audit.js）。'
+      + '★ 为什么流程在中枢、状态模型在模块："逐步模拟、剪空步、查承诺"与学科无关，'
+      + '而"什么算看得见的变化"完全是模块知识（晶体的图层联动/空隙总开关、'
+      + '轨道的曲线开关、点群的元素显隐各是一套字段）。由模块注入之后，'
+      + '接第四个模块时中枢一行都不用改。'
+      + '★ 不提供的模块**不会**被对账（动作原样入队）：这是如实的降级，不是假装通过。'
+      + '★ applyAction 必须**不改入参**；看不出来的动作（换页、换原点）应返回 changed:true ——'
+      + '在没有依据时剪步，比留一个冗余动作危险得多。',
+  },
 ]
 
 /** 全部方法名（供快速查找） */

@@ -256,6 +256,12 @@ export const text = Object.assign({
   '当前晶体': 'the current crystal',
   '先调出 NaCl，并关掉与离子配位无关的图层，只留原子、化学键与晶胞框。':
     'Bring up NaCl first, and turn off the layers unrelated to ionic coordination — keep only atoms, bonds, and the cell frame.',
+  /**
+   * ★★ 2026-12-01（重跑实测：playDemo 播 nacl-6 时第 7 步**旁白是空的**，
+   *   学生看到演示条上「下一步」后面什么都没有）。预置脚本同样要守"每步必须有旁白"。
+   */
+  '把视角转回等轴测，整体看一眼这个八面体配位。':
+    'Turn the view back to isometric and take in the whole octahedral coordination.',
   'id 请原样使用，不要改写或推断。interstices=true 才有空隙图层（只有最密堆积这类结构提供这份数据）。讲 Cl⁻ 的八面体空隙时，先讲化学：这些位置不是空的，Na⁺ 正好把它们填满；要用画面作证，就把 Cu（fcc）并排对照——Cu 的八面体空隙位置就是 Na⁺ 坐的地方。':
     'Use ids exactly as returned; do not rewrite or infer them. Only interstices=true crystals have a voids layer '
     + '(only closest-packed structures provide that data). When teaching the Cl⁻ octahedral voids, state the chemistry first: '

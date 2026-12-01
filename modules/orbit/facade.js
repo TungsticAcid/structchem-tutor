@@ -20,6 +20,8 @@ import { VOCAB, validate as rawValidate, listActions, labels as actionLabels, DI
 // 预置演示脚本是**模块自己的内容**（零 token 的分镜脚本）。
 // 播放能力（队列、逐步闸门、回放、整改）在中枢——脚本属模块、播放属中枢。
 import { DEMO_SCRIPTS, demoById, demoManifest } from './demo/scripts.js'
+// ★ 演示入队前对账用的可见状态语义（中枢只实现流程，状态模型由模块注入）
+import { createSceneSemantics } from './scene-semantics.js'
 // ★ 字典的副作用 import：本文件也在**模块求值阶段**用 t()（routes 的 label、
 //   perception.fieldLabels 都是常量表），字典没先注册就会把键名当成文案。
 import './i18n.js'
@@ -213,6 +215,12 @@ export function createOrbitFacade(opts = {}) {
       // orbit 没有 crystal 那种"图层之间有依赖"的问题（各控件相互独立），故为空
       layerNotes: {},
     },
+    /**
+     * **可见状态语义**（契约可选项）：中枢在演示入队前用它做「旁白 ↔ 状态」对账
+     * （`packages/agent-core/core/step-audit.js`）。中枢只实现"逐步模拟、剪空步、
+     * 查承诺"这套流程；"什么算轨道的可见变化"是模块知识，见 scene-semantics.js。
+     */
+    sceneSemantics: createSceneSemantics(),
     /**
      * 模块自己的**预置演示脚本**（零 token：不经过模型，直接进分镜队列）。
      * 中枢据此提供 listDemos / playDemo / replayDemo / reviseDemo 四个工具；

@@ -915,11 +915,22 @@ let lastDemoId = null
      *   ⇒ 演示工具单独一条路：**摘要行说人话（播放演示：<标题>），逐行仍是各步动作**。
      */
     const demo = isDemoTool(name)
+    /**
+     * ★★ 2026-12-01（参数被截断后抢救入队）：`applySceneActions` 的 args 可能
+     * 解析不出来（整条 JSON 在某个 params 中间断了），但回执里带着**已经入队**
+     * 的那一批（app.js 的 `actions`，`partial:true` 时才有）。此时气泡不能空着——
+     * 学生看到的应当是"真的排进去的那几步"，而不是一条没有内容的动作条。
+     */
+    const seqActs = (name === SEQ_TOOL)
+      ? (Array.isArray(argsOrActions)
+        ? argsOrActions
+        : ((argsOrActions && Array.isArray(argsOrActions.actions) && argsOrActions.actions.length)
+          ? argsOrActions.actions
+          : ((result && Array.isArray(result.actions) && result.actions.length) ? result.actions : null)))
+      : null
     const rawActs = demo
       ? demoToolSteps(argsOrActions, result)
-      : ((name === SEQ_TOOL && Array.isArray(argsOrActions))
-          ? argsOrActions
-          : [{ action: name, params: argsOrActions }])
+      : (seqActs || [{ action: name, params: argsOrActions }])
     const acts = rawActs.map((x) => (
       x && Array.isArray(x.actions) && x.actions.length === 1
         ? Object.assign({}, x.actions[0], { speech: x.speech })
@@ -1012,6 +1023,12 @@ let lastDemoId = null
    */
   function seqSummary(r) {
     const res = r || {}
+    /**
+     * ★★ 2026-12-01（演示对账）：整批都是"与当前画面相同"的动作时，中枢**不入队**
+     * 并回 `noop:true`。此时说「已排好 0 步演示」会让学生以为演示坏了、
+     * 让模型以为参数写错了（评测里它就是这么整条重发的）。如实说"画面没有变化"。
+     */
+    if (res.noop) return T('这批动作与当前画面相同，画面没有变化（未排演示）')
     const total = res.totalSteps || res.queued || 0
     const failed = Array.isArray(res.failed) ? res.failed.length : 0
     const manual = res.manual === false ? T('（自动连播）') : ''
@@ -1104,6 +1121,20 @@ let lastDemoId = null
     const rows = d._body.querySelectorAll('.agent-act-row')
     for (let i = 0; i < rows.length; i++) {
       const pa = Array.isArray(perAction) ? perAction[i] : null
+      /**
+       * 空步（入队前被对账剪掉）：这不是"失败"，是"画面本来就是这样"。
+       * 用中性提示、不加 bad 样式 —— 学生点「下一步」看到本来就对的画面，
+       * 不该被一条红字吓到；真正该看的是模型（它在回执里会收到"请换一组动作"）。
+       */
+      if (pa && pa.noop) {
+        rows[i].classList.add('noop')
+        rows[i].appendChild(E('span', {
+          class: 'agent-act-skip agent-act-noop',
+          text: T('画面未变，已略过'),
+          title: T('这些动作与当前画面相同，画面不会有变化'),
+        }))
+        continue
+      }
       if (pa && pa.ok === false) {
         rows[i].classList.add('skipped')
         /**
@@ -1133,6 +1164,24 @@ let lastDemoId = null
       })
       btn.onclick = () => quoteStep(d._acts[i], { demoId, stepIndex, total })
       rows[i].appendChild(btn)
+    }
+    /**
+     * ---- 对账结果上屏（**中性口吻**）----
+     * ① 旁白承诺了、动作里没有（如"并排 Cu"却没有 openCompareView）：模型会在回执里
+     *    收到 missing 并补发；学生只看到一句括号说明，不必知道工具名。
+     * ② 参数被截断后抢救入队：如实说"只排进了前 N 步"，免得学生以为整条演示都在。
+     */
+    const hint = []
+    if (Array.isArray(result.missing) && result.missing.length) {
+      const what = result.missing.map((m) => (m === 'openCompareView' ? T('并排对比') : m)).join(' / ')
+      hint.push(T('（旁白提到的「{what}」没有对应动作）', { what }))
+    }
+    if (result.partial) {
+      const n = Array.isArray(result.actions) ? result.actions.length : (result.totalSteps || 0)
+      hint.push(T('（参数被截断，已排入完整的前 {n} 步）', { n }))
+    }
+    if (hint.length) {
+      d._body.appendChild(E('div', { class: 'agent-act-hint', text: hint.join(' ') }))
     }
     if (!demoId) return
     /**
@@ -2682,6 +2731,16 @@ let lastDemoId = null
           return
         }
         if (info.name !== SEQ_TOOL || !lastBubble) return
+        /**
+         * ★★ 2026-12-01：参数被截断时，`onToolCall` 那一刻拿到的是**解析失败的
+         * 参数**（`info.args.actions` 为空）⇒ 气泡是空的。回执里带着抢救入队的
+         * 那一批（`result.actions`），此时**重建**气泡，让逐行「引用」仍有落点。
+         */
+        const queuedActs = info.result && Array.isArray(info.result.actions) ? info.result.actions : null
+        if (queuedActs && queuedActs.length && !lastBubble.querySelector('.agent-act-row')) {
+          try { lastBubble.remove() } catch (e) { /* 老 DOM 桩没有 remove：下面照常 enrich */ }
+          lastBubble = addActionBubble(SEQ_TOOL, queuedActs, info.result)
+        }
         const failed = info.result && info.result.failed
         if (failed && failed.length) {
           lastBubble.classList.add('bad')
@@ -2695,7 +2754,7 @@ let lastDemoId = null
         //   少了这一步，"演示可寻址"在界面上就没有落点——学生看到的是 6 行动作，
         //   却没法指着其中一行说"我要改这一步"。
         enrichActionBubble(lastBubble, info.result,
-          (info.args && info.args.actions) || info.acts || null,
+          (info.args && info.args.actions) || queuedActs || info.acts || null,
           (info.args && info.args.module) || info.module || null)
         lastBubble = null
       },

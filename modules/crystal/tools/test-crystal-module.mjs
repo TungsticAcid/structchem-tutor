@@ -18,6 +18,9 @@ import { registerCrystalSkills } from '../skills.js'
 import { readFileSync } from 'node:fs'
 import { validate, listActions, LAYER_PROPS, describeAction } from '../actions.js'
 import { buildPresetView, buildQuestionView, stepsAreEffectful } from '../quiz/preset-view.js'
+// ★ 演示入队前的对账：引擎在中枢、状态语义在本模块（scene-state.js）。
+//   这里用**真实**的语义（不是桩），守住"晶体里什么算看得见的变化"这套判据。
+import { auditSteps } from '../../../packages/agent-core/core/step-audit.js'
 import { i18n } from '../i18n-live.js'
 import { assertModuleContract } from '../../../packages/module-contract/index.js'
 // ★ 模块名要**对着 descriptor 断言**，而不是在测试里再抄一份字面量：
@@ -1192,6 +1195,182 @@ section('预置视图护栏：每一步都必须真的改变可见状态')
   } finally {
     i18n.setLang(oldLang)
   }
+}
+
+// ============================================================================
+section('演示对账（sceneSemantics）：空步剪除 / 承诺缺失 / 无承诺不误报')
+// ============================================================================
+/**
+ * ★★ 2026-12-01（30 题评测 P0-1 / P0-2 / P0-3）：
+ *   这一节用**真实的晶体状态语义**复现评测里那三个典型错误，并证明对账能拦住：
+ *     · m3q2 第 2 步：点阵点图层本来就隐藏着原子 → `setAtomVisibility` 是空步；
+ *     · m3q2 第 4 步：旁白「离子显回来」，动作里只有 `setLayers` → 承诺缺失；
+ *     · m3q10 第 4 步：「点亮」有 `highlightAtoms` → 不该报。
+ *   判据（什么算可见变化）与「去看结构」的护栏同源（modules/crystal/scene-state.js）。
+ */
+{
+  const view = mkView()
+  const F = createCrystalFacade({ view, catalog: CATALOG })
+  check('facade 提供 sceneSemantics（中枢据此对账；缺了就只能如实降级）',
+    !!F.sceneSemantics && typeof F.sceneSemantics.stateFromSnapshot === 'function'
+      && typeof F.sceneSemantics.applyAction === 'function'
+      && Array.isArray(F.sceneSemantics.promiseRules))
+
+  // m3q2 第 2 步的画面：CsCl + 点阵点图层（原子被它强制隐藏），两种离子都已设为不可见
+  const snapLattice = {
+    module: 'crystal',
+    crystal: { id: 'csCl' },
+    layersOn: ['wireframe', 'axes', 'latticePoints'],
+    intersticesMasterOn: false,
+    opacity: 0, atomScale: 1, stickRadius: 0.08, cellDisplayMode: 'conventional',
+    hiddenElements: ['Cs', 'Cl'], highlightElements: null,
+    view: { theta: Math.PI / 4, phi: Math.atan(Math.sqrt(2)) },
+    rotation: { thetaDeg: 0, phiDeg: 0 }, autoRotate: false,
+  }
+  const empty = auditSteps([{
+    speech: '把两套离子的背景也淡出去，画面里只剩点阵点',
+    actions: [
+      { action: 'setAtomVisibility', params: { element: 'Cs', visible: false } },
+      { action: 'setAtomVisibility', params: { element: 'Cl', visible: false } },
+    ],
+  }], { snapshot: snapLattice, semantics: F.sceneSemantics })
+  check('★ m3q2 第 2 步（原子已隐藏时再设一次不可见）被判为空步并剪掉',
+    empty.usable === true && empty.steps.length === 0 && empty.pruned.length === 1,
+    `steps=${empty.steps.length} pruned=${empty.pruned.length}`)
+
+  // m3q2 第 4 步：旁白承诺"离子显回来"，动作里没有 setAtomVisibility(...,true)
+  const showAgain = auditSteps([{
+    speech: '把点阵点撤掉、离子显回来：现在再看体心那颗，它是整颗落在胞内的。',
+    actions: [{ action: 'setLayers', params: { layers: { latticePoints: false, atoms: true } } }],
+  }], { snapshot: snapLattice, semantics: F.sceneSemantics })
+  check('★ m3q2 第 4 步：旁白说「离子显回来」但缺 setAtomVisibility → 给出警告（点名补什么）',
+    showAgain.warnings.some((w) => w.rule === 'showAgain' && w.action === 'setAtomVisibility'),
+    JSON.stringify(showAgain.warnings))
+  check('★ 该步本身仍有可见变化（撤掉点阵点），所以照常入队、不误剪',
+    showAgain.steps.length === 1, JSON.stringify(showAgain.steps))
+  check('「显回来」不是关键承诺：只警告，不阻断（missing 为空）',
+    showAgain.missing.length === 0, JSON.stringify(showAgain.missing))
+
+  // m3q10 第 4 步：旁白"点亮" + highlightAtoms → 已兑现，不该报
+  const snapVoid = {
+    module: 'crystal',
+    crystal: { id: 'naCl' },
+    layersOn: ['atoms', 'wireframe', 'axes'],
+    intersticesMasterOn: false,
+    opacity: 0, atomScale: 1, stickRadius: 0.08, cellDisplayMode: 'conventional',
+    hiddenElements: ['Cl'], highlightElements: null,
+    view: { theta: Math.PI / 4, phi: Math.atan(Math.sqrt(2)) },
+    rotation: { thetaDeg: 0, phiDeg: 0 }, autoRotate: false,
+  }
+  const lit = auditSteps([{
+    speech: '两类离子都恢复，我把阳离子点亮——紧挨着几个异号离子，是 6 个。',
+    actions: [
+      { action: 'setAtomVisibility', params: { element: 'Na', visible: true } },
+      { action: 'highlightAtoms', params: { elements: ['Na'] } },
+    ],
+  }], { snapshot: snapVoid, semantics: F.sceneSemantics })
+  check('★ m3q10 第 4 步「点亮」有 highlightAtoms → 承诺已兑现、零警告',
+    lit.warnings.length === 0 && lit.missing.length === 0,
+    JSON.stringify({ w: lit.warnings, m: lit.missing }))
+
+  // m3q10 / m3q9 的并排承诺：有 openCompareView 才算兑现
+  const compareOk = auditSteps([{
+    speech: '把 Cu 并排打开，右边开八面体空隙',
+    actions: [
+      { action: 'openCompareView', params: { a: 'naCl', b: 'fcc' } },
+      { action: 'setLayers', params: { layers: { interstices: true, octahedral: true } } },
+    ],
+  }], { snapshot: snapVoid, semantics: F.sceneSemantics })
+  check('★ 并排承诺 + openCompareView → 不报 missing',
+    compareOk.missing.length === 0 && compareOk.warnings.length === 0,
+    JSON.stringify({ w: compareOk.warnings, m: compareOk.missing }))
+  const compareMiss = auditSteps([{
+    speech: '我把阳离子和 Cu 型并排放在一起看',
+    actions: [{ action: 'highlightAtoms', params: { elements: ['Na'] } }],
+  }], { snapshot: snapVoid, semantics: F.sceneSemantics })
+  check('★ 并排承诺 + 没有 openCompareView → missing 点名 openCompareView（关键承诺）',
+    compareMiss.missing.indexOf('openCompareView') >= 0,
+    JSON.stringify(compareMiss.missing))
+
+  // 非承诺旁白（陈述句 / 计数方法）不该被误报
+  const plain = auditSteps([{
+    speech: '顶点那颗球你数到的是整颗还是 1/8？棱上是 1/4，面心是一半。',
+    actions: [{ action: 'setLayers', params: { layers: { partialAtoms: true } } }],
+  }], { snapshot: snapVoid, semantics: F.sceneSemantics })
+  check('★ 陈述句旁白（无承诺动词）零警告（不误报）',
+    plain.warnings.length === 0 && plain.missing.length === 0,
+    JSON.stringify(plain.warnings))
+
+  /**
+   * ★★ 2026-12-01（重跑实测的残留缺陷）：模型最后一步说"我把它的正八面体空隙标出来"，
+   *   动作只有 `setLayer(octahedral:true)`，而**空隙总开关没开**——
+   *   快照里 `intersticesMasterOn=false`，画面上一颗空隙标记都不会出现。
+   *   承诺的兑现条件必须是"总开关真的开着"，不是"动作里出现过空隙图层"。
+   */
+  const voidsOnly = [{
+    speech: '右边并排一块 Cu 型晶体，我把它的正八面体空隙标出来给你看。',
+    actions: [
+      { action: 'openCompareView', params: { a: 'naCl', b: 'fcc' } },
+      { action: 'setLayer', params: { layer: 'octahedral', visible: true } },
+    ],
+  }]
+  const voidsNoMaster = auditSteps(voidsOnly, { snapshot: snapVoid, semantics: F.sceneSemantics })
+  check('★ 只开 octahedral、总开关没开 → 空隙承诺判为未兑现，且点名缺的是**总开关**',
+    voidsNoMaster.warnings.some((w) => w.rule === 'interstice' && /interstices/.test(w.action)),
+    JSON.stringify(voidsNoMaster.warnings))
+  check('★ 该步仍有存储变化（并排换了页面），所以保留、不当作空步剪掉',
+    voidsNoMaster.steps.length === 1, String(voidsNoMaster.steps.length))
+  const snapVoidMasterOn = Object.assign({}, snapVoid, {
+    layersOn: ['atoms', 'wireframe', 'axes', 'interstices'],
+    intersticesMasterOn: true,
+  })
+  const voidsWithMaster = auditSteps(voidsOnly, { snapshot: snapVoidMasterOn, semantics: F.sceneSemantics })
+  check('★ 总开关本来就开着时，只开 octahedral 也算兑现（不误报）',
+    voidsWithMaster.warnings.length === 0, JSON.stringify(voidsWithMaster.warnings))
+
+  /**
+   * ★★ 2026-12-01（重跑实测的误报）：最初"点阵点 / 点阵型式"两个词单独成规则，
+   *   于是「再数一遍点阵点」「面上多出了点阵点」这类陈述句也被判成"承诺打开点阵图层"，
+   *   模型收到警告后真的用 reviseDemo 补了一个 `setLayer(latticePoints:true)`——
+   *   而那个图层本来就开着，补进去的是空动作。误报会**改变本来正确的演示**。
+   */
+  const countLattice = auditSteps([{
+    speech: '现在换成体积更小的那种胞，再数一遍点阵点：它只剩 1 个了，这才是素单位。',
+    actions: [{ action: 'setCellDisplayMode', params: { mode: 'primitive' } }],
+  }], { snapshot: snapVoid, semantics: F.sceneSemantics })
+  check('★ 陈述句「再数一遍点阵点」不误报（不逼模型去补空动作）',
+    countLattice.warnings.length === 0 && countLattice.missing.length === 0,
+    JSON.stringify(countLattice.warnings))
+  const openLattice = auditSteps([{
+    speech: '先把点阵点单独亮出来：数一数它占了哪些位置。',
+    actions: [{ action: 'setLayer', params: { layer: 'latticePoints', visible: true } }],
+  }], { snapshot: snapVoid, semantics: F.sceneSemantics })
+  check('「把点阵点亮出来」+ setLayer(latticePoints) → 承诺已兑现、零警告',
+    openLattice.warnings.length === 0 && openLattice.steps.length === 1,
+    JSON.stringify(openLattice.warnings))
+
+  // 全空：同一晶体 + 干净基线上的 loadCrystal / resetLayers / setView iso 都是空步
+  const snapReady2 = {
+    module: 'crystal',
+    crystal: { id: 'csCl' },
+    layersOn: ['atoms', 'wireframe', 'axes'],
+    intersticesMasterOn: false,
+    opacity: 0, atomScale: 1, stickRadius: 0.08, cellDisplayMode: 'conventional',
+    hiddenElements: [], highlightElements: null,
+    view: { theta: Math.PI / 4, phi: Math.atan(Math.sqrt(2)) },
+    rotation: { thetaDeg: 0, phiDeg: 0 }, autoRotate: false,
+  }
+  const allEmpty = auditSteps([{
+    speech: '再放一次同样的基线',
+    actions: [
+      { action: 'loadCrystal', params: { crystalId: 'csCl' } },
+      { action: 'resetLayers', params: {} },
+      { action: 'setView', params: { direction: 'iso' } },
+    ],
+  }], { snapshot: snapReady2, semantics: F.sceneSemantics })
+  check('★ 同一晶体 + 干净基线 + 已在 iso：整批（切晶体/重置图层/切 iso）被判空，一步都不入队',
+    allEmpty.steps.length === 0 && allEmpty.pruned.length === 1,
+    `steps=${allEmpty.steps.length} pruned=${allEmpty.pruned.length}`)
 }
 
 console.log(`\n${'═'.repeat(60)}`)

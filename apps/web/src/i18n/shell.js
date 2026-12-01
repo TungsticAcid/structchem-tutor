@@ -112,9 +112,39 @@ export const zh = {
     + '★ 术语要一致：本应用里**「元素」一律指对称元素**，**「原子」**才指原子。'
     + '讲「操作数 ≠ 元素数」时别写成「把元素全部隐去…」（隐去对称元素就什么都不剩，句子自相矛盾）；'
     + '要说"画面上只画出 **1 个**对称元素（那根 C₂ 轴），而它的群阶是 **2** —— '
-    + '因为 E 也是一个操作，而 E 不占任何对称元素"。',
+    + '因为 E 也是一个操作，而 E 不占任何对称元素"。'
+    /**
+     * ★★ 2026-12-01（30 题评测的演示维度：正确 9 / 有误 5 / 未排 16）：
+     *   最要命的三类都出在"演示怎么排"上，而且与学科无关，所以写在**所有模块共用**的 role 里：
+     *     ① 明明有对口预置演示，却自己现排一套（m3q2/m3q10 各有现成脚本）；
+     *     ② 旁白承诺"并排/对比"，动作里没有 openCompareView（m3q9/m3q10）；
+     *     ③ 单条 JSON 太长被输出上限截断，整批被拒、模型逐字重发。
+     *   ★ ②③ 现在程序也会兜（入队前对账 + 截断抢救），但提示词里仍要写：
+     *     结构性的护栏只能**拦住坏结果**，不能替模型产出好演示。
+     */
+    + '★ 排演示前先看 listDemos：若其中有**与本题对口**的预置演示，**优先 playDemo**，不要现排一套。'
+    + '预置脚本是校对过的（例：CsCl 的点阵型式 → `cscl-lattice`；NaCl 的空隙/配位、要看 Cu 的八面体空隙 → `nacl-cu-voids`；'
+    + '按份额数晶胞里的原子 → `nacl-share-count`）。'
+    + '★ 现排时**旁白与动作必须同一步**：旁白提到「并排/对比」→ 这一步的 actions 里必须有 openCompareView；'
+    + '说「打开空隙 / 点亮 / 显回来 / 切到某个视角」→ 必须有对应的 setLayer(s) / highlightAtoms / setAtomVisibility / setView。'
+    + '入队前程序会逐步对账：承诺落空会在回执里以 `missing` 列出（如 `["openCompareView"]`），'
+    + '「与当前画面相同」的空步会被剪掉，请据此在**同一批**里补齐，不要等下一条消息。'
+    + '★ 单次 applySceneActions **≤3 步、每步 ≤4 个动作**：更长就分几次下发（会自动接在同一条演示后面）；'
+    + '一条超长 JSON 被截断，整批都不会执行。',
   'shell.prompt.roleCrystal': '配位数、空隙数、晶胞参数、密度等**模块内数据**，用 queryCrystal 取得，不要口算；'
     + '要代入数值做计算（密度、Bragg、面间距…）时用 calc / solve（久期行列式用 solve），也不要口算。'
+    /**
+     * ★★ 2026-12-01（m3q2 / m3q10 的预置演示一直没被用上）：
+     *   题目落在这些主题上时，模块里**已经有校对过的脚本**——现排一套既慢又容易
+     *   把对象讲错（m3q2 就是自己拼"体心还有一套点阵点"）。把"哪些题该用哪条"
+     *   点名写出来，比只说"请优先预置演示"有效得多。
+     */
+    + '★ 晶体模块的对口预置演示（先 listDemos 确认 id 存在，再 playDemo）：'
+    + '`cscl-lattice` = CsCl 为什么是简单立方（cP）而不是体心立方、点阵点怎么摆；'
+    + '`nacl-6` = NaCl 为什么是 6 配位（面心立方子格 + 正八面体）；'
+    + '`nacl-cu-voids` = NaCl 的八面体空隙，把 Cu 并排摆出来看空隙位置；'
+    + '`nacl-share-count` = 按份额数晶胞里到底有几个原子；另一条 `fcc-holes` = 最密堆积里的空隙分布。'
+    + '题目落在这些主题上就**先播预置演示**再讲；需要补充时，在你的动作里接着追加，而不是另排一套。'
     /**
      * ★★ 2026-12-05（用户问："「NaCl 自己没有空隙图层」可以说吗？"）：
      *   **不能说**——那是软件界面的说法，不是化学说法。学生该听到的是：
@@ -427,10 +457,39 @@ export const en = {
     + ' ★ When the reply says which actions are queued, name only the actions you actually '
     + 'dispatched this round. A plan written in your reasoning is not an action: if you want to '
     + 'play a symmetry operation, it must be in this round\'s applySceneActions (split into two '
-    + 'batches if whole-batch validation blocks it) — otherwise do not tell the student it is queued.',
+    + 'batches if whole-batch validation blocks it) — otherwise do not tell the student it is queued. '
+    /**
+     * ★ Same three rules as the Chinese block above (they are module-independent):
+     *   prefer a matching preset demo; a "side by side / compare" narration must put
+     *   openCompareView in the SAME step; keep one batch small enough not to be truncated.
+     */
+    + ' ★ Before composing a demo, check listDemos first: if a **preset demo matches this question**, '
+    + '**prefer playDemo** instead of composing a new one. Preset scripts are proof-read (e.g. the CsCl '
+    + 'lattice type → `cscl-lattice`; NaCl voids / Cu octahedral voids side by side → `nacl-cu-voids`; '
+    + 'counting atoms by site sharing → `nacl-share-count`). '
+    + '★ When composing, **the narration and its actions must be in the same step**: if the narration says '
+    + '"side by side / compare", that step MUST contain openCompareView; if it says "open the voids / '
+    + 'highlight / show them again / switch to a view", that step MUST contain the matching setLayer(s) / '
+    + 'highlightAtoms / setAtomVisibility / setView. The queue is checked step by step before it is queued: '
+    + 'an unfulfilled promise comes back as `missing` (e.g. `["openCompareView"]`) and a step whose actions '
+    + 'match the current view is pruned — fix it in the **same batch**, not in a later message. '
+    + '★ At most **3 steps and 4 actions per step** per applySceneActions call: send longer flows in several '
+    + 'batches (they are appended to the same demo); one over-long JSON is truncated and nothing runs.',
   'shell.prompt.roleCrystal': 'For module data — coordination number, void count, cell parameters, density — '
     + 'use queryCrystal, not mental arithmetic. '
     + 'For any calculation that plugs in numbers (density, Bragg, interplanar spacing…) use calc / solve (solve for secular determinants), again not mental arithmetic. '
+    /**
+     * ★ Same as the Chinese block above: name the matching preset demos, otherwise the
+     *   model keeps composing its own (m3q2 even said "the body centre has another set of
+     *   lattice points", which is chemically wrong for CsCl).
+     */
+    + '★ Matching preset demos in the crystal module (confirm the id with listDemos, then playDemo): '
+    + '`cscl-lattice` = why CsCl is simple cubic (cP), not body-centred, and how the lattice points sit; '
+    + '`nacl-6` = why NaCl is 6-coordinate (fcc sub-lattice + regular octahedron); '
+    + '`nacl-cu-voids` = the octahedral voids of NaCl, with Cu side by side to show the void sites; '
+    + '`nacl-share-count` = counting the atoms in the cell by site sharing; and `fcc-holes` = the voids in a closest packing. '
+    + 'When the question falls on these topics, **play the preset demo first** and then explain; if you need '
+    + 'more, append your own steps instead of composing a second demo. '
     /**
      * ★ Same rule as the Chinese block above: "NaCl has no void layer" is a statement about the
      *   **software**, not about the chemistry. Students must hear that those positions are **not

@@ -25,6 +25,8 @@ import { EXAMPLES } from './data/examples-index.js'
 //   `t(key, vars)` 给带变量/键式文案；`tr(中文原文)` 给"原文本身就是键"的内容数据；
 //   `trDeep` 深度映射对象/数组。见本模块 i18n/index.js 里 text 表的说明。
 import { t, tr, trDeep } from './i18n/index.js'
+// ★ 演示入队前对账用的可见状态语义（中枢只实现流程，状态模型由模块注入）
+import { createSceneSemantics } from './scene-semantics.js'
 
 /**
  * 创建分子对称性模块门面。
@@ -558,6 +560,12 @@ export function createSymmetryFacade(opts = {}) {
       list: () => listActions(),
       layerNotes: {},
     },
+    /**
+     * **可见状态语义**（契约可选项）：中枢在演示入队前用它做「旁白 ↔ 状态」对账
+     * （`packages/agent-core/core/step-audit.js`）。中枢只实现流程；
+     * "点群模块里什么算可见变化"是模块知识，见 scene-semantics.js。
+     */
+    sceneSemantics: createSceneSemantics(),
     perception: {
       // ★ 键必须是快照里真实存在的字段名（对不上不报错，只是痕迹不可读）
       //   下面这些与 getSnapshot() 里新增的显示状态字段**逐一对应**，

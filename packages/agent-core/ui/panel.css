@@ -435,6 +435,19 @@ body.agent-resizing .compare-page {
 /* 校验未通过的那一步：划掉并标出原因，与"已执行"区分开 */
 .agent-act-row.skipped .agent-act-txt { opacity: .55; text-decoration: line-through; }
 .agent-act-skip { color: var(--warn, #ffb27a); flex: 0 0 auto; }
+/**
+ * 空步（入队前被对账剪掉）：**中性**提示，不标红、不划掉。
+ * 它与「未执行」是两件事：那一步的画面本来就是这样，学生没有任何东西做错。
+ */
+.agent-act-row.noop .agent-act-txt { opacity: .62; }
+.agent-act-noop { color: var(--text-dim, #9aa7c6); }
+/* 对账说明 / 参数截断说明：一句括号，安静地待在气泡底部 */
+.agent-act-hint {
+  margin: 4px 0 2px;
+  color: var(--text-dim, #9aa7c6);
+  font-size: 11px;
+  line-height: 1.5;
+}
 .agent-act-btn {
   flex: 0 0 auto;
   background: rgba(85, 194, 255, .1);

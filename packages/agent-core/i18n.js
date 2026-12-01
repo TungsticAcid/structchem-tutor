@@ -173,6 +173,12 @@ export const zh = {
   'agent.tool.notAllowedAvailable': '。可用工具：{tools}',
   'agent.tool.notImplemented': '工具尚未实现：{name}',
   'agent.tool.badJson': '参数不是合法 JSON：{msg}',
+  /**
+   * ★★ 2026-12-01（30 题评测：演示题里 1/4 命中"参数被截断"）：
+   *   只回一个字符偏移，模型没有下一步可做，只能整条重发。这里把它指向
+   *   **结构性的解法**（分批发），并给出具体上限——与 applySceneActions 的描述一致。
+   */
+  'agent.tool.badJsonHint': '（多半是输出被上限截断：请分批发，单次 ≤3 步、每步 ≤4 个动作）',
   // ★ `/执行异常/`（test-core）吃这一段
   'agent.tool.execError': '工具执行异常：{msg}',
 
@@ -362,7 +368,7 @@ export const zh = {
   'agent.node.demo.output': '分镜队列，每步含 action + params + speech（旁白必填）',
   'agent.node.demo.forbid0': '★ 每步必须写旁白——没写旁白的那一步，学生只会看到画面莫名跳了一下',
   'agent.node.demo.forbid1': '旁白不得写成「点击下一步继续」这类操作指令（按钮本身已经说明了）',
-  'agent.node.demo.forbid2': '★ 单次 2–8 步：简单问题 2–4 步，长流程分次下发，后续动作自动接在队尾',
+  'agent.node.demo.forbid2': '★ 单次 ≤3 步、每步 ≤4 个动作：简单问题 2–4 步，长流程分次下发，后续动作自动接在队尾',
   'agent.node.demo.fallback': '意图无法编排为动作序列 → 降级为 explain 节点',
 
   // ---- teach（教学法执行） ----
@@ -456,12 +462,45 @@ export const zh = {
   'agent.tool.applySceneActions.desc':
     '在当前视图上播放一组动作。动作会排成**分镜队列逐步播放**：'
     + '第一步立刻执行，之后停下等用户点「下一步」。因此本工具**立即返回受理回执、不等播完**，'
-    + '返回里没有 executed 是正常的。单次 4–8 个步骤；**每步必须写 speech 旁白**。'
+    + '返回里没有 executed 是正常的。'
+    /**
+     * ★★ 2026-12-01（30 题评测：正文与参数共用 maxTokens，单条长 JSON 被截断后
+     *   整批被拒、模型逐字重发）：步数上限从"4–8 步"改成**单次 ≤3 步、每步 ≤4 个动作**，
+     *   把单条 JSON 压到不易截断的长度；要讲更多就**分几次下发**（会自动接在队尾，
+     *   不会开新演示）。
+     */
+    + '**单次 ≤3 步、每步 ≤4 个动作**（更长的流程请分几次下发：后续动作会自动接在队尾）；'
+    + '**每步必须写 speech 旁白**。'
     + '★ **一步可以包含多个动作**：用 `{ speech, actions: [{action, params}, …] }` 把'
     + '「切晶体 + 关图层 + 切视角」合成一次点击；同一教学瞬间的动作不要拆成好几步让学生连点。',
   'agent.tool.applySceneActions.speech': '这一步的旁白（必填）',
   'agent.tool.applySceneActions.action': '单个动作（与 actions 二选一）',
   'agent.tool.applySceneActions.group': '这一步要一起执行的多个动作（与 action 二选一）',
+  /**
+   * 参数被截断后**抢救入队**的回执（见 core/args-repair.js 与 app.js）。
+   * ★ 关键是最后半句：「只补发剩余部分」——实测模型收到"不是合法 JSON"时的
+   *   唯一反应就是整条重发，而重发会开一条新演示，把学生已看过的步骤顶掉。
+   */
+  'agent.tool.applySceneActions.partial':
+    '★ 参数在「第 {step} 步第 {action} 个动作」处被截断：已把完整的前 {kept} 步入队。'
+    + '**只补发剩余部分**即可，不要整条重发（重发会开一条新演示，把已经看过的步骤顶掉）。',
+  'agent.tool.applySceneActions.partialEnd':
+    '参数末尾被截断（前 {kept} 步都完整、已入队）：无需补发；若要继续，直接下发后续步骤即可。',
+  // ---- 演示对账（core/step-audit.js + app.js）的回执文案 ----
+  'agent.audit.cleanedNote':
+    '已从演示里摘掉 {n} 个「与当前画面相同」的动作（图层已开/已关、视角已同、显隐已同）：'
+    + '它们不会改变画面，其余动作照常执行。',
+  'agent.audit.prunedNote':
+    '已跳过 {n} 步「与当前画面相同」的动作（第 {steps} 步）：这些动作不改变画面，'
+    + '已从演示里剪掉，其余 {kept} 步正常入队。',
+  'agent.audit.promiseNote':
+    '★ 第 {step} 步旁白说「{speech}…」但没有对应动作：缺少 {action}{critical}。'
+    + '请把动作补进**同一步**的 actions（或改写旁白，别承诺没做的事）。',
+  'agent.audit.criticalSuffix': '（关键承诺，学生一定会去找）',
+  'agent.audit.allNoop':
+    '这批 {n} 步的动作与**当前画面完全相同**（开着的图层再开、已在的视角再切…），'
+    + '画面不会有任何变化，所以没有入队。请换一组真的会改变画面的动作；'
+    + '若确实无画面可动，就直接对当前画面讲解，不要排演示。',
   'agent.tool.navigateTo.desc':
     '把学生带到指定的页面或晶体。当学生要看的对象不在当前页面时用它——'
     + '例如在首页问某个晶体、或需要跳到对比页。id 必须来自模块的 id 清单（工具会校验）。'
@@ -561,7 +600,18 @@ export const zh = {
   'agent.tool.declareIntent.unsupported': '当前不支持意图声明（未接入路由）',
   'agent.tool.listDemos.note':
     '这些是**预置演示**（零 token：内容事先编排好，播放不花额度）。'
-    + '播放后会排成分镜队列，每步停下等学生点「下一步」。',
+    + '播放后会排成分镜队列，每步停下等学生点「下一步」。'
+    /**
+     * ★★ 2026-12-01（重跑实测：m3q2/m3q10/m3q9 都调了 listDemos，却**都**自己重排了一套；
+     *   m3q10 的 `nacl-6`（NaCl 为什么是 6 配位）正是那道题要讲的东西）：
+     *   提示词里已经写了"预置优先"，但模型看过清单仍会按自己的思路编排。
+     *   把这条要求放进**回执**——这是模型读完清单后看到的第一段话（"要模型改行为，
+     *   指令放回执里"是本仓库多次验证过的落点）。
+     */
+    + '★ 若上面有与本题**同一主题**的条目（例：CsCl 的点阵型式 → `cscl-lattice`；'
+    + 'NaCl 为什么 6 配位 → `nacl-6`；NaCl 的空隙、要看 Cu → `nacl-cu-voids`；'
+    + '按份额数原子 → `nacl-share-count`），**先 playDemo 播它**，再在自己的动作里补它没讲到的部分；'
+    + '不要无视预置、从头重排一套（预置脚本经过校对，比现场编排稳）。',
   'agent.tool.playDemo.notFound': '未找到演示「{id}」（可用：{list}）',
   'agent.tool.playDemo.noView':
     '当前没有可驱动的视图，无法播放演示。可先用 navigateTo 把学生带到目标视图，再播放演示。',
@@ -730,6 +780,7 @@ export const en = {
   'agent.tool.notAllowedAvailable': '. Available tools: {tools}',
   'agent.tool.notImplemented': 'Tool not implemented yet: {name}',
   'agent.tool.badJson': 'Arguments are not valid JSON: {msg}',
+  'agent.tool.badJsonHint': ' (the output was probably truncated: send in batches — at most 3 steps and 4 actions per step)',
   'agent.tool.execError': 'Tool execution error: {msg}',
 
   // ==========================================================================
@@ -873,7 +924,7 @@ export const en = {
   'agent.node.demo.output': 'a storyboard queue, each step with action + params + speech (narration is required)',
   'agent.node.demo.forbid0': '★ Every step must carry narration — without it the student just sees the picture jump for no reason',
   'agent.node.demo.forbid1': 'Narration must not be an instruction such as "click Next to continue" (the button already says that)',
-  'agent.node.demo.forbid2': '★ 2–8 steps per turn: 2–4 for a simple question; split long flows into several turns, later actions are appended to the queue automatically',
+  'agent.node.demo.forbid2': '★ At most 3 steps per call and 4 actions per step: 2–4 steps for a simple question; split long flows into several calls and later actions are appended to the queue automatically',
   'agent.node.demo.fallback': 'The intention cannot be arranged into an action sequence → fall back to the explain node',
 
   'agent.node.teach.title': 'teaching-method execution',
@@ -963,13 +1014,39 @@ export const en = {
     + 'played step by step**: the first step runs immediately, then playback pauses until the '
     + 'user clicks "Next step". This tool therefore **returns an acknowledgement immediately '
     + 'and does not wait for playback to finish** — it is normal that the result has no '
-    + 'executed field. Send 4–8 steps at a time, and **every step must carry a speech '
-    + 'narration**. ★ **One step may contain several actions**: use `{ speech, actions: '
+    + 'executed field. '
+    + '**At most 3 steps per call and 4 actions per step** (for longer flows send several '
+    + 'batches: later actions are appended to the same demonstration); **every step must carry '
+    + 'a speech narration**. ★ **One step may contain several actions**: use `{ speech, actions: '
     + '[{action, params}, …] }` to merge "switch crystal + toggle layers + set view" into one '
     + 'click; do not split one teaching moment into several clicks.',
   'agent.tool.applySceneActions.speech': 'narration for this step (required)',
   'agent.tool.applySceneActions.action': 'one action (use either action or actions)',
   'agent.tool.applySceneActions.group': 'several actions to run together as this one step (use either action or actions)',
+  'agent.tool.applySceneActions.partial':
+    '★ The arguments were cut off at **step {step}, action {action}**: the {kept} complete steps '
+    + 'were queued. **Send only the remaining part** — do not resend everything (a resend opens a '
+    + 'new demonstration and throws away the steps the student already watched).',
+  'agent.tool.applySceneActions.partialEnd':
+    'The arguments were cut off only at the closing brackets (all {kept} steps were complete and '
+    + 'queued): nothing to resend; send the following steps directly when you want to continue.',
+  'agent.audit.cleanedNote':
+    'Removed {n} action(s) that **match the current view** (a layer already on/off, the same view, '
+    + 'the same visibility): they would not change the picture; the other actions run as usual.',
+  'agent.audit.prunedNote':
+    'Skipped {n} step(s) whose actions **match the current view** (step {steps}): they change '
+    + 'nothing on screen, so they were removed from the demonstration; the other {kept} step(s) '
+    + 'were queued normally.',
+  'agent.audit.promiseNote':
+    '★ Step {step} narrates "{speech}…" but the matching action is missing: {action}{critical}. '
+    + 'Put the action into the **same step** actions (or rewrite the narration — do not promise '
+    + 'what you do not do).',
+  'agent.audit.criticalSuffix': ' (a key promise the student will look for)',
+  'agent.audit.allNoop':
+    'All {n} step(s) in this batch **match the current view exactly** (a layer already on, a view '
+    + 'already set…), so the picture would not change and nothing was queued. Send actions that '
+    + 'really change the picture; if there is nothing to change, explain the current picture '
+    + 'instead of queueing a demonstration.',
   'agent.tool.navigateTo.desc':
     'Take the student to a given page or crystal. Use it when what the student wants to see is '
     + 'not on the current page — for example asking about a crystal on the home page, or '
@@ -1071,7 +1148,12 @@ export const en = {
   'agent.tool.listDemos.note':
     'These are the **built-in demonstrations** (zero tokens: the content is pre-authored, so '
     + 'playing them costs no quota). Playing one queues a storyboard and pauses at every step '
-    + 'until the student clicks "Next step".',
+    + 'until the student clicks "Next step". '
+    + '★ If one of them covers the **same topic as this question** (e.g. the CsCl lattice type → '
+    + '`cscl-lattice`; why NaCl is 6-coordinate → `nacl-6`; NaCl voids with Cu beside it → '
+    + '`nacl-cu-voids`; counting atoms by site sharing → `nacl-share-count`), **play it first** '
+    + 'and then add the parts it does not cover in your own actions — do not ignore the preset and '
+    + 'compose a new sequence from scratch (the preset scripts are proof-read and steadier).',
   'agent.tool.playDemo.notFound': 'No such demonstration "{id}" (available: {list})',
   'agent.tool.playDemo.noView':
     'There is no drivable view right now, so a demonstration cannot be played. Use navigateTo '
