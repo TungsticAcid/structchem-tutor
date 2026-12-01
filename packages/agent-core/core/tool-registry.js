@@ -29,7 +29,7 @@
 import '../i18n.js'
 import { t } from '../../i18n/index.js'
 import { resolveTools } from '../nodes/constraints.js'
-import { recoverTruncatedActions } from './args-repair.js'
+import { recoverTruncatedActions, repairJsonArguments } from './args-repair.js'
 
 /**
  * 创建工具注册表。
@@ -183,20 +183,41 @@ export function createToolRegistry(opts = {}) {
      * `partial:true` / `truncatedAt`）——**不改 args 的形状**，其他 handler 不受影响。
      */
     let recovered = null
+    let repaired = null
     try {
       args = typeof argsJson === 'string' ? JSON.parse(argsJson || '{}') : (argsJson || {})
     } catch (e) {
-      let rec = null
-      if (name === 'applySceneActions' && typeof argsJson === 'string') {
-        try { rec = recoverTruncatedActions(argsJson) } catch (e2) { rec = null }
+      /**
+       * ★★ 2026-12-02（复评：4 题"参数截断"、抢救 0 次）：真实原因不是截断，
+       *   而是中文正文里夹了未转义的英文双引号（`最"胖"` / `被"相切"锁死`），
+       *   JSON 在第一个引号处就结束了。`recoverTruncatedActions` 只认"容器没闭合"，
+       *   对这类"结构闭合、字符串写坏"必然返回 null ⇒ 模型只拿到一条 JSON 错误，
+       *   只能整条重发。
+       *   ⇒ 顺序改成：① 只补引号的宽松修复（整条可用）；② 仍不行才按截断抢救前缀。
+       *   两者都不行才回原来的错误。修复/抢救都会在回执里说清。
+       */
+      if (typeof argsJson === 'string') {
+        try { repaired = repairJsonArguments(argsJson) } catch (e1) { repaired = null }
+        if (!repaired && name === 'applySceneActions') {
+          let rec = null
+          try { rec = recoverTruncatedActions(argsJson) } catch (e2) { rec = null }
+          if (rec) recovered = rec
+        }
       }
-      if (!rec) return { error: t('agent.tool.badJson', { msg: (e && e.message) }) + t('agent.tool.badJsonHint') }
-      args = { actions: rec.actions }
-      recovered = rec
+      if (repaired) {
+        args = repaired.args
+      } else if (recovered) {
+        args = { actions: recovered.actions }
+      } else {
+        return { error: t('agent.tool.badJson', { msg: (e && e.message) }) + t('agent.tool.badJsonHint') }
+      }
     }
 
     try {
-      const r = await fn(args, recovered ? { recovered } : undefined)
+      const meta = {}
+      if (recovered) meta.recovered = recovered
+      if (repaired) meta.repaired = repaired
+      const r = await fn(args, Object.keys(meta).length ? meta : undefined)
       return r == null ? { ok: true } : r
     } catch (err) {
       return { error: t('agent.tool.execError', { msg: (err && err.message ? err.message : String(err)) }) }

@@ -16,6 +16,9 @@ import { t } from './i18n/index.js'
 import {
   characterTableFor, reduceRepresentation, selectionRuleFor,
 } from './engine/characterTableTools.js'
+// ★★ 2026-12-02（复评 m2q4）：两中心组合的**逐操作特征标**。
+//   把"C₂ 下 p_x→−p_x"与"A、B 互换"两步符号分开算再相乘 —— m2q4 错就错在只算了后者。
+import { combineOrbitals as computeOrbitalCombination, subscript } from './engine/orbitalCombination.js'
 
 /**
  * 把结构化特征标表压成一段**给模型读的紧凑文本**。
@@ -99,9 +102,85 @@ export function createSymmetryTools(facade, opts = {}) {
         group: { type: 'string', description: t('symmetry.tool.selectionRule.p.group') },
         mode: { type: 'string', enum: ['ir', 'raman'], description: t('symmetry.tool.selectionRule.p.mode') },
       }, ['group', 'mode']),
+      def('combineOrbitals',
+        t('symmetry.tool.combineOrbitals.desc'), {
+        group: { type: 'string', description: t('symmetry.tool.combineOrbitals.p.group') },
+        a: { type: 'string', description: t('symmetry.tool.combineOrbitals.p.a') },
+        b: { type: 'string', description: t('symmetry.tool.combineOrbitals.p.b') },
+        op: {
+          type: 'string',
+          enum: ['plus', 'minus'],
+          description: t('symmetry.tool.combineOrbitals.p.op'),
+        },
+        axis: {
+          type: 'string',
+          enum: ['x', 'y', 'z'],
+          description: t('symmetry.tool.combineOrbitals.p.axis'),
+        },
+      }, ['group', 'a', 'b', 'op']),
     ],
     hand: [],
     teach: [],
+  }
+
+  /** 特征标回执里带符号的数字：+1 / −1 / 0（避免读成 1 / -1 时丢了来源） */
+  const fmtSign = (n) => (n === 0 ? '0' : (n < 0 ? '−' : '+') + Math.abs(n))
+
+  /**
+   * 两中心组合工具的错误码 → 可执行的改法。
+   * ★ 不用"参数无效"这种笼统说法：模型据此能立刻换轴/换群/换轨道。
+   */
+  function combineError(r) {
+    switch (r.error) {
+      case 'noGroup':
+        return { error: t('symmetry.chart.err.noGroup') }
+      case 'unknownGroup':
+        return { error: t('symmetry.chart.err.unknownGroup', { group: r.group, available: r.available.join(' / ') }) }
+      case 'infiniteGroup':
+        return { error: t('symmetry.chart.err.infinite', { group: r.group }) }
+      case 'unsupportedGroup':
+        return { error: t('symmetry.tool.combineOrbitals.err.unsupportedGroup', { group: r.group, supported: r.supported.join(' / ') }) }
+      case 'badOrbital':
+        return {
+          error: t('symmetry.tool.combineOrbitals.err.badOrbital', {
+            a: r.a, b: r.b, available: r.available.join(' / '),
+          }),
+        }
+      case 'differentOrbitals':
+        return { error: t('symmetry.tool.combineOrbitals.err.differentOrbitals', { a: r.a, b: r.b }) }
+      case 'badOp':
+        return { error: t('symmetry.tool.combineOrbitals.err.badOp', { op: r.op }) }
+      case 'badAxis':
+        return { error: t('symmetry.tool.combineOrbitals.err.badAxis', { axis: r.axis, available: r.available.join(' / ') }) }
+      case 'notTwoCenter':
+        return {
+          error: t('symmetry.tool.combineOrbitals.err.notTwoCenter', {
+            group: r.group, operation: r.operation, axis: r.axis,
+          }),
+        }
+      case 'degenerateOrbital':
+        return {
+          error: t('symmetry.tool.combineOrbitals.err.degenerate', {
+            orbital: r.orbital, group: r.group, operation: r.operation,
+          }),
+        }
+      case 'notIrrep':
+        return {
+          error: t('symmetry.tool.combineOrbitals.err.notIrrep', {
+            group: r.group, characters: r.characters.join(', '),
+          }),
+        }
+      case 'pairReductionFailed':
+        return { error: t('symmetry.tool.combineOrbitals.err.pairReduction', { reason: r.reason }) }
+      case 'internalClassMismatch':
+        return {
+          error: t('symmetry.tool.combineOrbitals.err.classMismatch', {
+            group: r.group, expected: r.expected.join(' / '), got: r.got.join(' / '),
+          }),
+        }
+      default:
+        return { error: t('symmetry.chart.err.unknown', { msg: String(r.error) }) }
+    }
   }
 
   const handlers = {
@@ -294,6 +373,67 @@ export function createSymmetryTools(facade, opts = {}) {
         exclusionNote: r.mutualExclusionApplies
           ? t('symmetry.chart.note.mutualYes')
           : t('symmetry.chart.note.mutualNo'),
+      }
+    },
+
+    /**
+     * 两中心组合 ψ_A ± ψ_B：逐操作给出「轨道翻号 × 中心互换」两个来源，
+     * 再与特征标表逐行比对得到 species。
+     * ★ 这是 m2q4 的"程序给答案"入口：模型只需读回执，不需要自己判 A₂/B₁。
+     */
+    combineOrbitals(p) {
+      const r = computeOrbitalCombination(p || {})
+      if (r.error) return combineError(r)
+      const steps = r.steps.map((s) => {
+        const swapText = s.swapsCenters
+          ? t('symmetry.tool.combineOrbitals.swapYes')
+          : t('symmetry.tool.combineOrbitals.swapNo')
+        const extra = (r.op === 'minus' && s.swapsCenters)
+          ? t('symmetry.tool.combineOrbitals.minusSwap')
+          : ''
+        return {
+          ...s,
+          detail: t('symmetry.tool.combineOrbitals.step', {
+            op: s.op,
+            orbitalImage: s.orbitalImage,
+            swap: swapText,
+            extra,
+            equation: s.equation,
+          }),
+        }
+      })
+      const chars = r.characters.map(fmtSign).join(', ')
+      const alternativesText = r.alternatives
+        .map((x) => `${x.orbital}: + → ${x.plus}; − → ${x.minus}`)
+        .join('; ')
+      return {
+        ...r,
+        steps,
+        alternativesText,
+        conclusion: t('symmetry.tool.combineOrbitals.conclusion', {
+          combo: r.combo,
+          group: subscript(r.group),
+          irrep: subscript(r.irrep),
+          chars,
+        }),
+        summary: t('symmetry.tool.combineOrbitals.summary', {
+          combo: r.combo,
+          group: subscript(r.group),
+          irrep: subscript(r.irrep),
+          chars,
+          pairChars: r.pairCharacters.map(fmtSign).join(', '),
+          pairReduction: r.pairReduction.text,
+        }),
+        note: t('symmetry.tool.combineOrbitals.note'),
+        convention: t('symmetry.tool.combineOrbitals.convention'),
+        defaultNote: (r.a !== r.defaultOrbital && r.defaultIrrep)
+          ? t('symmetry.tool.combineOrbitals.defaultNote', {
+            a: r.a,
+            defaultOrbital: r.defaultOrbital,
+            defaultIrrep: subscript(r.defaultIrrep),
+            combo: r.combo,
+          })
+          : '',
       }
     },
   }

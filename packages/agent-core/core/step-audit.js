@@ -65,7 +65,7 @@
  * @param {Object} [state] 这一步**之前**的可见状态（规则可据此判断"子层显示所需的前置是否已满足"）
  * @returns {Array<{rule:string, action:string, critical:boolean}>}
  */
-function promiseGaps(actions, speech, rules, state) {
+export function promiseGaps(actions, speech, rules, state) {
   const text = String(speech || '')
   if (!text || !Array.isArray(rules) || !rules.length) return []
   const acts = (Array.isArray(actions) ? actions : []).filter((a) => a && a.action)
@@ -147,6 +147,29 @@ export function auditSteps(steps, opts = {}) {
   const kept = []
   const srcIndexes = []
   const rules = Array.isArray(sem.promiseRules) ? sem.promiseRules : []
+
+  /**
+   * ★★ 2026-12-02：**只查承诺、不剪步**的模式（`promisesOnly`）。
+   *
+   * 谁需要它：`reviseDemo` 改完之后要重跑一次审计 —— 但那时演示已经播过/正在播，
+   * 用"当前快照"去模拟"这些步骤会不会改变画面"只会把已播的步骤全判成空步。
+   * 真正会因 steps 变化而失效的结论只有**承诺缺口**（旧 missing 不再成立），
+   * 所以这里只重算 warnings/missing，steps/pruned/cleaned 原样返回。
+   */
+  if (opts.promisesOnly) {
+    for (let i = 0; i < raw.length; i++) {
+      const step = raw[i] || {}
+      const group = (Array.isArray(step.actions) && step.actions.length) ? step.actions : [step]
+      for (const gap of promiseGaps(group, step.speech, rules, state)) {
+        result.warnings.push({
+          index: i, rule: gap.rule, action: gap.action, critical: gap.critical,
+          speech: String(step.speech || ''),
+        })
+        if (gap.critical && result.missing.indexOf(gap.action) < 0) result.missing.push(gap.action)
+      }
+    }
+    return result
+  }
 
   for (let i = 0; i < raw.length; i++) {
     const step = raw[i] || {}

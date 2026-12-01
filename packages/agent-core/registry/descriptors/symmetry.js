@@ -63,7 +63,11 @@ export default {
     //   模型却只能凭记忆回答 —— 模块二 #4/#5/#8/#9/#10 五题全靠背表，不可依赖）。
     //   同时新增 reduceRep（约化）与 selectionRule（红外/拉曼活性）。
     //   三者都是**只读查询**，归 query 类 ⇒ quiz 与 explain 两个节点都拿得到。
-    query: ['listExamples', 'queryPointGroup', 'getCharacterTable', 'reduceRep', 'selectionRule'],
+    // ★★ 2026-12-02：`combineOrbitals`（两中心 ψ_A ± ψ_B 的逐操作特征标与 species）
+    //   进 query 类；quiz/grade 节点在 nodes/constraints.js 里显式 deny（能算=能自答）。
+    //   它只读、不动画面，也不属 teach。
+    query: ['listExamples', 'queryPointGroup', 'getCharacterTable', 'reduceRep', 'selectionRule',
+      'combineOrbitals'],
     hand: [],
     teach: ['generateQuestion', 'explainConcept', 'recommendNext', 'updateMastery'],
   },

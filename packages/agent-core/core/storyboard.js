@@ -654,7 +654,7 @@ export function createStoryboard(opts = {}) {
     if (!group) {
       const name = a && (a.action || a.name)
       const v = validate(name, (a && a.params) || {}, module)
-      if (v.err) return { err: v.err }
+      if (v.err) return { err: v.err, crossModule: v.crossModule }
       return {
         step: {
           id: ++stepSeq,
@@ -672,7 +672,7 @@ export function createStoryboard(opts = {}) {
     for (let j = 0; j < group.length; j++) {
       const ga = group[j] || {}
       const v = validate(ga.action, ga.params || {}, module)
-      if (v.err) return { err: t('agent.sb.groupInvalid', { n: j + 1, error: v.err }) }
+      if (v.err) return { err: t('agent.sb.groupInvalid', { n: j + 1, error: v.err }), crossModule: v.crossModule }
       acts.push({ action: ga.action, params: v.params })
     }
     const first = acts[0]
@@ -726,8 +726,8 @@ export function createStoryboard(opts = {}) {
       const stepModule = batchModule || (a && a.module) || null
       const built = makeStep(a || {}, stepModule)
       if (built.err) {
-        failed.push({ action: name, error: built.err, i })
-        perAction.push({ i, action: name, ok: false, error: built.err })
+        failed.push({ action: name, error: built.err, i, crossModule: built.crossModule })
+        perAction.push({ i, action: name, ok: false, error: built.err, crossModule: built.crossModule })
         continue
       }
       perAction.push({ i, action: name, ok: true, okIndex: okSteps.length })

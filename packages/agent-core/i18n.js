@@ -161,6 +161,16 @@ export const zh = {
   'agent.sb.restoreNoEffect': '恢复未生效（视图可能已切换到别的页面）',
   // ---- app.js 里给分镜引擎的两个回调（拒绝理由会回灌给模型） ----
   'agent.storyboard.unsupportedAction': '当前模块不支持动作：{name}',
+  /**
+   * ★★ 2026-12-02（复评 Top4：m2q3 在 symmetry 里发 openCompareView，静默未落地）：
+   *   跨模块非法动作必须点名"当前模块 / 动作归谁 / 怎么改"，不能只说"不支持"。
+   *   给的是**可执行**的替代：navigateTo 到归属模块，或先切板块。
+   */
+  'agent.storyboard.actionOtherModule':
+    '动作 {name} 在当前模块 {current} 不可用（它属于 {owners}）。'
+    + '不要在本模块重试：先把这一步换成 navigateTo 到 {owner}（或让用户切到 {owner} 板块）再下发 {name}；'
+    + '也可以改用本模块词汇表里的等效动作。',
+  'agent.storyboard.actionOtherModulePanel': '有 {n} 个动作在当前板块用不了，已跳过（切到对应板块后可以再看）',
   'agent.storyboard.noModule': '模块未激活',
   'agent.storyboard.pageNotReady': '页面没有就绪（切换页面失败，这一步未执行）',
 
@@ -178,7 +188,12 @@ export const zh = {
    *   只回一个字符偏移，模型没有下一步可做，只能整条重发。这里把它指向
    *   **结构性的解法**（分批发），并给出具体上限——与 applySceneActions 的描述一致。
    */
-  'agent.tool.badJsonHint': '（多半是输出被上限截断：请分批发，单次 ≤3 步、每步 ≤4 个动作）',
+  /**
+   * ★★ 2026-12-02（复评：4 题所谓的"参数截断"其实是中文正文里未转义的英文引号）：
+   *   提示要把两种成因都写清楚，不能只说"输出被截断"——那会把模型引向"重发整条"。
+   */
+  'agent.tool.badJsonHint': '（可能是输出被上限截断，也可能是中文里的英文双引号没转义：'
+    + '请分批发，单次 ≤3 步、每步 ≤4 个动作；正文引号用「」或写成 \\"）',
   // ★ `/执行异常/`（test-core）吃这一段
   'agent.tool.execError': '工具执行异常：{msg}',
 
@@ -486,6 +501,22 @@ export const zh = {
     + '**只补发剩余部分**即可，不要整条重发（重发会开一条新演示，把已经看过的步骤顶掉）。',
   'agent.tool.applySceneActions.partialEnd':
     '参数末尾被截断（前 {kept} 步都完整、已入队）：无需补发；若要继续，直接下发后续步骤即可。',
+  /**
+   * ★★ 2026-12-02（复评：参数"截断"的真因是中文正文里的英文双引号）：
+   *   工具层已把引号补齐、**整条**入队（一步没丢）。必须告诉模型，否则它下次照写。
+   */
+  'agent.tool.applySceneActions.repaired':
+    '参数里有 {n} 处未转义的英文双引号（如「最"胖"」），JSON 已在工具层自动修复并**整条入队**，'
+    + '没有丢步骤、无需重发；下次中文引号请用「」或写成 \\"。',
+  // ---- 回合结束的「正文承诺 vs 最终动作集」对账（见 app.js 的 reconcileRoundPromises）----
+  'agent.promise.label.compare': '并排/对比',
+  'agent.promise.label.interstice': '八面体空隙',
+  'agent.promise.gapNote':
+    '【本轮自检，不是学生提问】你在正文或旁白里承诺了「{list}」，但本轮最终入队的演示动作里没有兑现。'
+    + '下一轮请二选一：① 补上对应动作（并排/对比 = openCompareView，八面体空隙 = '
+    + 'setLayer(octahedral) 或 setLayers({octahedral:true})，必要时先 navigateTo 到 crystal）；'
+    + '② 如果不再演示，就把正文里那句承诺删掉。不要整条重发已排好的步骤。',
+  'agent.promise.gapPanel': '演示里还有「{list}」没落到画面上，下一轮可以补上。',
   // ---- 演示对账（core/step-audit.js + app.js）的回执文案 ----
   'agent.audit.cleanedNote':
     '已从演示里摘掉 {n} 个「与当前画面相同」的动作（图层已开/已关、视角已同、显隐已同）：'
@@ -627,6 +658,15 @@ export const zh = {
     '已按整改后的完整步骤重播，并快进到第 {step} 步停下；'
     + '请让学生点「下一步」看这一步改成了什么。',
   'agent.tool.reviseDemo.noteInplace': '已在原队列中就地修改，学生不必重看已经看过的步骤。',
+  /**
+   * ★★ 2026-12-02：reviseDemo 改了 steps 之后**重跑审计**的回执（旧 missing 不再成立）。
+   *   两条都明确说"按改后的 {steps} 步重查过"，避免模型继续引用改前的结论。
+   */
+  'agent.tool.reviseDemo.reauditOk':
+    '已按改后的 {steps} 步重跑审计：旁白里的承诺都有对应动作，没有未兑现项。',
+  'agent.tool.reviseDemo.reauditMissing':
+    '已按改后的 {steps} 步重跑审计：仍有承诺没兑现 —— {missing}。'
+    + '请补进对应步骤的 actions，或把旁白改成不承诺；不要重发整条演示。',
   'agent.tool.navigateTo.noEnv': '当前环境不支持导航（无头测试）',
   'agent.tool.navigateTo.unknownTarget': '未知 target：{target}（可用：{list}）',
   'agent.tool.navigateTo.unknownTargetEmpty': '（空）',
@@ -769,6 +809,12 @@ export const en = {
   'agent.sb.restoreFailed': 'Restore failed: {msg}',
   'agent.sb.restoreNoEffect': 'The restore had no effect (the view may have switched to another page)',
   'agent.storyboard.unsupportedAction': 'The current module does not support the action: {name}',
+  'agent.storyboard.actionOtherModule':
+    'Action {name} is not available in the current module {current} (it belongs to {owners}). '
+    + 'Do not retry it here: either replace this step with navigateTo {owner} (or let the user switch '
+    + 'to the {owner} module) before sending {name}, or use an equivalent action from this module vocabulary.',
+  'agent.storyboard.actionOtherModulePanel':
+    '{n} action(s) are not available in this module and were skipped (switch to the matching module to show them).',
   'agent.storyboard.noModule': 'No module is active',
   'agent.storyboard.pageNotReady': 'The page is not ready (the page switch failed, so this step was not executed)',
 
@@ -780,7 +826,8 @@ export const en = {
   'agent.tool.notAllowedAvailable': '. Available tools: {tools}',
   'agent.tool.notImplemented': 'Tool not implemented yet: {name}',
   'agent.tool.badJson': 'Arguments are not valid JSON: {msg}',
-  'agent.tool.badJsonHint': ' (the output was probably truncated: send in batches — at most 3 steps and 4 actions per step)',
+  'agent.tool.badJsonHint': ' (either the output was truncated, or an ASCII double quote inside Chinese text was '
+    + 'not escaped: send in batches — at most 3 steps and 4 actions per step; use 「」 for quotes or write \\")',
   'agent.tool.execError': 'Tool execution error: {msg}',
 
   // ==========================================================================
@@ -1030,6 +1077,19 @@ export const en = {
   'agent.tool.applySceneActions.partialEnd':
     'The arguments were cut off only at the closing brackets (all {kept} steps were complete and '
     + 'queued): nothing to resend; send the following steps directly when you want to continue.',
+  'agent.tool.applySceneActions.repaired':
+    'The arguments had {n} unescaped ASCII double quote(s) (e.g. 最"胖"). The JSON was repaired '
+    + 'automatically and the **whole batch was queued** — no step was lost and nothing needs to be '
+    + 'resent. Next time use 「」 for quotes in Chinese text, or write \\".',
+  'agent.promise.label.compare': 'side-by-side / comparison',
+  'agent.promise.label.interstice': 'octahedral voids',
+  'agent.promise.gapNote':
+    '[Self-check, not a student question] Your reply narrated "{list}", but the final actions queued '
+    + 'this turn do not deliver it. Next turn, either ① add the matching action (side-by-side / '
+    + 'comparison = openCompareView; octahedral voids = setLayer(octahedral) or '
+    + 'setLayers({octahedral:true}), navigatingTo crystal first if needed), or ② remove that promise '
+    + 'from the reply. Do not resend the steps that are already queued.',
+  'agent.promise.gapPanel': 'The demonstration still has not shown "{list}" — it can be added next turn.',
   'agent.audit.cleanedNote':
     'Removed {n} action(s) that **match the current view** (a layer already on/off, the same view, '
     + 'the same visibility): they would not change the picture; the other actions run as usual.',
@@ -1170,6 +1230,11 @@ export const en = {
     'Replaying the full revised step list, fast-forwarded to step {step} and paused; ask the '
     + 'student to click "Next step" to see what this step became.',
   'agent.tool.reviseDemo.noteInplace': 'Changed in place in the current queue; the student does not need to watch the steps they have already seen.',
+  'agent.tool.reviseDemo.reauditOk':
+    'Re-audited the revised {steps} step(s): every promise in the narration has a matching action.',
+  'agent.tool.reviseDemo.reauditMissing':
+    'Re-audited the revised {steps} step(s): some promises are still not delivered — {missing}. '
+    + 'Add them to the actions of that step, or rewrite the narration; do not resend the whole demonstration.',
   'agent.tool.navigateTo.noEnv': 'Navigation is not supported in this environment (headless test)',
   'agent.tool.navigateTo.unknownTarget': 'Unknown target: {target} (available: {list})',
   'agent.tool.navigateTo.unknownTargetEmpty': '(empty)',

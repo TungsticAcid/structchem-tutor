@@ -795,6 +795,153 @@ Object.assign(MESSAGES.en, {
   'symmetry.chart.err.unknown': 'Character-table lookup failed: {msg}',
 })
 
+/**
+ * ★★ 2026-12-02（复评 m2q4）：两中心组合工具。
+ *   判据写进工具说明：符号 = 轨道翻号 × 中心互换，两个来源缺一不可。
+ */
+Object.assign(MESSAGES.zh, {
+  'symmetry.tool.combineOrbitals.desc':
+    '把两个**等价中心** A、B 上的同一种单中心轨道做 + / − 组合（ψ_A ± ψ_B），'
+    + '逐操作列出特征标并判定它属于哪个不可约表示。'
+    + '返回：每个对称操作下「轨道本身变成 ±它」与「A、B 是否互换」两个来源、合成的 χ，'
+    + '以及与 getCharacterTable 逐行比对得到的 species；同时给出两中心对（ψ_A, ψ_B）的约化 Γ。'
+    + '★ 符号是**两步的乘积**：① C₂ 等操作可能让 p_x → −p_x；② 操作可能把 A、B 互换，'
+    + '反对称组合再乘 −1。两步都要算，不能只看「中心换没换」——'
+    + '「ψ_A − ψ_B 判成 B₁（教材 A₂）」正是只算了后一步的反例。'
+    + '默认取向：z 为主轴、分子平面为 yz、A–B 在 y 轴上（p_x ⊥ 分子平面）。'
+    + '★ 题面只说「两个同种 p 轨道」而**没有指定取向**时，按教材约定取 **p_x**'
+    + '（x ⊥ 分子平面；NO₂ / H₂O 的标准取向），不要自行改成 p_y / p_z；'
+    + '若题目明确给了 p_y / p_z 再换。返回的 alternatives 表可用于核对三种取向的差别。'
+    + '支持 C1 / Ci / Cs / C2 / C2h / C2v / D2 / D2h 这些阿贝尔群；'
+    + '非阿贝尔群里 p_x、p_y 简并成 E，单条轨道没有确定 species，请改用 reduceRep。',
+  'symmetry.tool.combineOrbitals.p.group': '点群符号，如 C2v / C₂ᵥ / C2h / D2h（大小写、下标写法都收）',
+  'symmetry.tool.combineOrbitals.p.a':
+    '中心 A 上的轨道：s / p_x / p_y / p_z / d_z2 / d_x2-y2 / d_xy / d_xz / d_yz',
+  'symmetry.tool.combineOrbitals.p.b': '中心 B 上的轨道，必须与 a 相同（两个等价中心上的同种轨道）',
+  'symmetry.tool.combineOrbitals.p.op': 'plus = ψ_A + ψ_B；minus = ψ_A − ψ_B',
+  'symmetry.tool.combineOrbitals.p.axis': 'A–B 连线方向（默认 y；可选 x / y / z）',
+  'symmetry.tool.combineOrbitals.conclusion':
+    '{combo} 属 {irrep}（{group} 群；逐操作特征标 χ = {chars}，与特征标表的 {irrep} 行逐项一致）。',
+  'symmetry.tool.combineOrbitals.summary':
+    '两中心对（ψ_A, ψ_B 张成的二维表示）χ_pair = {pairChars} → {pairReduction}；'
+    + '{combo} 是其中的 {irrep} 分量。',
+  'symmetry.tool.combineOrbitals.step': '{op}：{orbitalImage}；{swap}{extra} ⇒ {equation}',
+  'symmetry.tool.combineOrbitals.swapYes': 'A、B 互换',
+  'symmetry.tool.combineOrbitals.swapNo': 'A、B 各自不动',
+  'symmetry.tool.combineOrbitals.minusSwap': '（反对称组合在 A↔B 互换时再乘 −1）',
+  'symmetry.tool.combineOrbitals.note':
+    '★ 判据：combinationSign = orbitalSign × swapSign。轨道在操作下的符号与「中心是否互换」是两个'
+    + '独立来源，漏一个就会把 A₂ 判成 B₁。逐操作明细见 steps，不要跳步心算。',
+  'symmetry.tool.combineOrbitals.convention':
+    '默认取向：z 为主轴、分子平面为 yz、A、B 在 y 轴上，p_x ⊥ 分子平面。'
+    + '若题目指定的是 p_y 或 p_z，species 会不同 —— 先用 alternatives 对照，再在回答里写明取的取向。',
+  'symmetry.tool.combineOrbitals.defaultNote':
+    '★ 注意：教材里「两个同种 p 轨道」的默认取向是 {defaultOrbital}（x ⊥ 分子平面，NO₂ / H₂O 约定）；'
+    + '按该取向 {combo} 属 {defaultIrrep}。本次结果对应 {a}；若题目未指定取向，'
+    + '请改用 {defaultOrbital} 并说明约定。',
+  'symmetry.tool.combineOrbitals.err.unsupportedGroup':
+    '本工具只支持 {supported}（阿贝尔群，单条 p/d 轨道有确定 species）；{group} 不在其中。'
+    + '非阿贝尔群里 p_x、p_y 简并成 E，请改用 reduceRep。',
+  'symmetry.tool.combineOrbitals.err.badOrbital':
+    '未知轨道：a={a}, b={b}（可用：{available}）',
+  'symmetry.tool.combineOrbitals.err.differentOrbitals':
+    'a 与 b 必须是**同一种**轨道（两个等价中心上的同种轨道），收到 a={a}, b={b}；'
+    + '不同轨道请分别用 getCharacterTable 查它们各自的 species。',
+  'symmetry.tool.combineOrbitals.err.badOp': 'op 只能是 plus 或 minus，收到：{op}',
+  'symmetry.tool.combineOrbitals.err.badAxis': 'axis 只能是 {available}，收到：{axis}',
+  'symmetry.tool.combineOrbitals.err.notTwoCenter':
+    '{group} 的 {operation} 把 A、B 从 {axis} 轴映到了第三处 —— 这两个中心在该群里不成二元轨道；'
+    + '请换轴（axis）或换群，不要硬套一个 species。',
+  'symmetry.tool.combineOrbitals.err.degenerate':
+    '{orbital} 在 {group} 的 {operation} 下与同 l 的其它轨道简并（不是一维），'
+    + '单条轨道没有确定 species；请改用 reduceRep 处理整组轨道。',
+  'symmetry.tool.combineOrbitals.err.notIrrep':
+    '程序算出的特征标 [{characters}] 没有匹配到 {group} 的任何不可约表示（内部不一致，请勿引用）。',
+  'symmetry.tool.combineOrbitals.err.pairReduction': '两中心对的约化失败：{reason}',
+  'symmetry.tool.combineOrbitals.err.classMismatch':
+    '内部错误：{group} 的类顺序与特征标表不一致（{expected} vs {got}）',
+  'symmetry.roleHint.combine':
+    '★ 两中心 SALC /「ψ_A ± ψ_B 属于哪个 species」先调 combineOrbitals：'
+    + '它会逐操作给出「轨道翻号」与「中心互换」两个来源，再判 species；不要只凭「中心换没换」心算。'
+    + '★ 题面只说「两个同种 p 轨道」时，按教材约定取 **p_x**（x ⊥ 分子平面，NO₂/H₂O 的标准取向），'
+    + '不要自行改成 p_y / p_z；题目明确给了取向再换。',
+})
+Object.assign(MESSAGES.en, {
+  'symmetry.tool.combineOrbitals.desc':
+    'Form the + / − combination (ψ_A ± ψ_B) of the **same** single-centre orbital on two equivalent '
+    + 'centres A and B, list the character under every symmetry operation, and identify the irrep. '
+    + 'Returns, for each operation, the two independent sources of sign — "the orbital itself becomes ±itself" '
+    + 'and "whether A and B are swapped" — the resulting χ, the species obtained by matching the character '
+    + 'row against getCharacterTable, and the reduction Γ of the two-centre pair (ψ_A, ψ_B). '
+    + '★ The sign is the **product of two steps**: (1) an operation such as C₂ may send p_x → −p_x; '
+    + '(2) an operation may swap A and B, which multiplies the antisymmetric combination by −1. '
+    + 'Both must be computed; looking only at "did the centres swap" is exactly how ψ_A − ψ_B was once '
+    + 'misassigned as B₁ instead of the textbook A₂. '
+    + 'Default orientation: z is the principal axis, the molecular plane is yz, A–B lies along y '
+    + '(p_x ⊥ molecular plane). ★ When the question only says "two identical p orbitals" and does not '
+    + 'specify the orientation, use the textbook default **p_x** (x ⊥ molecular plane; the NO₂ / H₂O '
+    + 'convention) — do not switch to p_y / p_z on your own; switch only if the question explicitly '
+    + 'specifies p_y / p_z. The returned alternatives table lets you compare the three orientations. '
+    + 'Supported groups: C1 / Ci / Cs / C2 / C2h / C2v / D2 / D2h (Abelian; every single p/d orbital has a '
+    + 'definite species). In non-Abelian groups p_x and p_y are degenerate as E; use reduceRep there.',
+  'symmetry.tool.combineOrbitals.p.group': 'point-group symbol, e.g. C2v / C₂ᵥ / C2h / D2h (case and subscript style both accepted)',
+  'symmetry.tool.combineOrbitals.p.a':
+    'orbital on centre A: s / p_x / p_y / p_z / d_z2 / d_x2-y2 / d_xy / d_xz / d_yz',
+  'symmetry.tool.combineOrbitals.p.b': 'orbital on centre B; must be the same as a (same orbital on two equivalent centres)',
+  'symmetry.tool.combineOrbitals.p.op': 'plus = ψ_A + ψ_B; minus = ψ_A − ψ_B',
+  'symmetry.tool.combineOrbitals.p.axis': 'direction of the A–B line (default y; x / y / z allowed)',
+  'symmetry.tool.combineOrbitals.conclusion':
+    '{combo} belongs to {irrep} ({group}; per-operation characters χ = {chars}, matching the {irrep} row of the '
+    + 'character table term by term).',
+  'symmetry.tool.combineOrbitals.summary':
+    'Two-centre pair (the 2-D representation spanned by ψ_A, ψ_B): χ_pair = {pairChars} → {pairReduction}; '
+    + '{combo} is its {irrep} component.',
+  'symmetry.tool.combineOrbitals.step': '{op}: {orbitalImage}; {swap}{extra} ⇒ {equation}',
+  'symmetry.tool.combineOrbitals.swapYes': 'A and B swap',
+  'symmetry.tool.combineOrbitals.swapNo': 'A and B stay put',
+  'symmetry.tool.combineOrbitals.minusSwap': ' (the antisymmetric combination gains another −1 when A↔B)',
+  'symmetry.tool.combineOrbitals.note':
+    '★ Criterion: combinationSign = orbitalSign × swapSign. The orbital sign under an operation and '
+    + '"whether the centres swap" are two independent sources; missing one turns A₂ into B₁. See steps for the '
+    + 'per-operation breakdown; do not skip it and do the arithmetic in your head.',
+  'symmetry.tool.combineOrbitals.convention':
+    'Default orientation: z is the principal axis, the molecular plane is yz, A and B lie on the y axis, and '
+    + 'p_x ⊥ the molecular plane. If the question specifies p_y or p_z the species differs — check alternatives '
+    + 'first, then state the orientation you used in the answer.',
+  'symmetry.tool.combineOrbitals.defaultNote':
+    '★ Note: the textbook default for "two identical p orbitals" is {defaultOrbital} (x ⊥ molecular plane, the '
+    + 'NO₂ / H₂O convention); for that orientation {combo} belongs to {defaultIrrep}. This result is for {a}; '
+    + 'if the question does not specify the orientation, use {defaultOrbital} and state the convention.',
+  'symmetry.tool.combineOrbitals.err.unsupportedGroup':
+    'This tool supports only {supported} (Abelian groups, where each single p/d orbital has a definite species); '
+    + '{group} is not one of them. In non-Abelian groups p_x and p_y are degenerate as E — use reduceRep.',
+  'symmetry.tool.combineOrbitals.err.badOrbital':
+    'Unknown orbital: a={a}, b={b} (available: {available})',
+  'symmetry.tool.combineOrbitals.err.differentOrbitals':
+    'a and b must be the **same** orbital (the same orbital on two equivalent centres); got a={a}, b={b}. '
+    + 'For different orbitals, look up their species separately with getCharacterTable.',
+  'symmetry.tool.combineOrbitals.err.badOp': 'op must be plus or minus; got: {op}',
+  'symmetry.tool.combineOrbitals.err.badAxis': 'axis must be {available}; got: {axis}',
+  'symmetry.tool.combineOrbitals.err.notTwoCenter':
+    'In {group}, the operation {operation} maps A and B off the {axis} axis — these two centres do not form a '
+    + 'two-element orbit in this group. Change the axis or the group; do not force a species.',
+  'symmetry.tool.combineOrbitals.err.degenerate':
+    '{orbital} is degenerate with other orbitals of the same l under {operation} in {group} (not 1-D), so a '
+    + 'single orbital has no definite species; use reduceRep on the whole set.',
+  'symmetry.tool.combineOrbitals.err.notIrrep':
+    'The computed characters [{characters}] match no irrep of {group} (internal inconsistency; do not quote it).',
+  'symmetry.tool.combineOrbitals.err.pairReduction': 'Reduction of the two-centre pair failed: {reason}',
+  'symmetry.tool.combineOrbitals.err.classMismatch':
+    'Internal error: the class order for {group} does not match the character table ({expected} vs {got})',
+  'symmetry.roleHint.combine':
+    '★ For a two-centre SALC / "which species is ψ_A ± ψ_B", call combineOrbitals first: it derives both the '
+    + 'orbital sign flip and the centre swap per operation, then identifies the species. Do not do it in your '
+    + 'head from "did the centres swap" alone. '
+    + '★ When the question only says "two identical p orbitals", use the textbook default **p_x** '
+    + '(x ⊥ molecular plane; the NO₂ / H₂O convention); do not switch to p_y / p_z on your own unless the '
+    + 'question specifies the orientation.',
+})
+
 registerDict('symmetry', { zh: MESSAGES.zh, en: MESSAGES.en, text })
 
 /**

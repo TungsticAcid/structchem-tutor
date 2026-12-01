@@ -143,7 +143,7 @@ export function composeSystemPrompt(parts = {}) {
 export function createConversation(opts = {}) {
   const {
     llm, buildSystem, getSettings, getTools, executeTool, getSnapshotText, onAbort,
-    beginToolRound, endToolRound,
+    beginToolRound, endToolRound, onRoundEnd,
   } = opts
   for (const [k, v] of Object.entries({ llm, buildSystem, getSettings, getTools, executeTool })) {
     if (v == null) throw new Error(`createConversation 需要 opts.${k}`)
@@ -560,8 +560,32 @@ export function createConversation(opts = {}) {
         }
       }
 
+      /**
+       * ★★ 2026-12-02（复评 Top4：正文里的"并排/对比/八面体空隙"承诺没有护栏）：
+       *   **整轮结束**时做一次"正文承诺 vs 最终动作集"对账（实现由 app.js 注入）。
+       *   为什么必须在这一层：① 内部提示要写进 history，模型下一轮才看得见；
+       *   ② summary 在 onDone 之前成型，面板能在同一回合收尾里显示中性提示。
+       *   ★ 对账自己抛错也绝不能中断回合 —— 它只是提示，不是闸门。
+       */
+      let roundEndResult = null
+      if (!aborted && typeof onRoundEnd === 'function') {
+        try { roundEndResult = onRoundEnd({ text: turnText, tools: executedTools, rounds }) } catch (e) { roundEndResult = null }
+      }
+      if (roundEndResult && roundEndResult.note) {
+        // origin:'internal' ⇒ 不渲染成一条学生提问，但会进模型上下文（下一轮可补）
+        history.push({ role: 'user', origin: 'internal', content: roundEndResult.note })
+      }
+      if (roundEndResult) {
+        for (const n of (roundEndResult.notices || [])) {
+          try { H.onNotice(n) } catch (e) { /* 提示失败不影响回合结束 */ }
+        }
+      }
       running = false
-      const summary = { ok: true, rounds, tools: executedTools, aborted, finishReason: lastFinishReason, usage: lastUsage }
+      const summary = {
+        ok: true, rounds, tools: executedTools, aborted, finishReason: lastFinishReason, usage: lastUsage,
+        text: turnText,
+        ...(roundEndResult && roundEndResult.gaps ? { promiseGaps: roundEndResult.gaps } : {}),
+      }
       H.onDone(summary)
       return summary
 

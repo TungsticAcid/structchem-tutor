@@ -291,7 +291,28 @@ function validateInner(name, p, ctx = {}) {
     case 'setLayers': {
       const layers = p.layers
       if (!layers || typeof layers !== 'object' || Array.isArray(layers)) {
-        return { err: 'layers 应为 { 图层名: 布尔 } 对象' }
+        /**
+         * ★★ 2026-12-02（复评 m3q9：`setLayers{auxiliaryBody:true}` 形状错，
+         *   两次 reviseDemo 才补回来）：把"明显写错"的两种苗头当场说清，
+         *   并给出**可直接照抄**的两种正确写法 —— 只回一句"layers 应为对象"，
+         *   模型只会换个姿势再猜一次。
+         */
+        const givenFlat = p && typeof p === 'object'
+          && Object.keys(p).some((k) => Object.prototype.hasOwnProperty.call(LAYER_PROPS, k))
+        const givenLayer = p && p.layer != null
+        if (givenLayer) {
+          return {
+            err: tr('setLayers 收到的是 {layer: …} 形状：它要的是 {layers:{图层名:布尔}}，例如 {"layers":{"auxiliaryBody":true}}；只改一个图层请改用 setLayer({"layer":"auxiliaryBody","visible":true})'),
+          }
+        }
+        if (givenFlat) {
+          return {
+            err: tr('setLayers 的图层名要包在 layers 里，不能直接放在 params 顶层：写成 {"layers":{"auxiliaryBody":true}}（不是 {"auxiliaryBody":true}）；单层也可以用 setLayer({"layer":"auxiliaryBody","visible":true})'),
+          }
+        }
+        return {
+          err: tr('layers 应为 { 图层名: 布尔 } 对象，例如 {"layers":{"atoms":true,"bonds":false}}；只改一个图层请用 setLayer({"layer":"atoms","visible":true})'),
+        }
       }
       const out = {}
       for (const [k, v] of Object.entries(layers)) {

@@ -23,7 +23,7 @@ import { createToolRegistry } from '../core/tool-registry.js'
 import { evaluateExpression, eigenSymmetric } from '../core/calc.js'
 import { GRANT_CLASSES } from '../nodes/constraints.js'
 import { redact } from '../core/llm-client.js'
-import { createShellTools } from '../app.js'
+import { createShellTools, createAgentApp, reconcileRoundPromises } from '../app.js'
 import { createRenderer } from '../ui/renderer.js'
 import { el, clear } from '../ui/dom.js'
 import { createPanel, describeNavigateTo } from '../ui/panel.js'
@@ -2701,7 +2701,7 @@ console.log(`\n${'═'.repeat(60)}`)
     check('④ playDemo 回执带 steps（无此字段则刷新后演示记录建不出来）',
       /demoScriptId: script\.id,[\s\S]{0,200}?actions: script\.steps\.map/.test(appCode))
     check('④ replayDemo 回执也带 steps',
-      /const rec = ctx\.storyboard\.getDemo[\s\S]{0,200}?actions: \(\(rec && rec\.steps\)/.test(appCode))
+      /const rec = ctx\.storyboard\.getDemo[\s\S]{0,400}?actions: \(\(rec && rec\.steps\)/.test(appCode))
     /**
      * ★★ 2026-12-04（用户："演示切不到对比页时，旁白还在继续念"）：
      *   宿主 `ensureModuleReady` 明确回 false 表示"页面没切过去"。此前被丢掉、
@@ -3732,6 +3732,281 @@ section('演示入队前的对账（step-audit）：剪空步 / 承诺缺失 / �
     /补发剩余部分|只补发/.test(String(partial.note)), String(partial.note).slice(0, 80))
   check('截断抢救：抢救出来的前 2 步真的进了分镜队列',
     received2.length === 1 && received2[0].length === 2, String(received2.length && received2[0].length))
+}
+
+// ============================================================================
+section('演示护栏补强：引号修复 / 跨模块回执 / 正文承诺对账 / reviseDemo 重审')
+// ============================================================================
+{
+  const { repairJsonArguments, escapeStrayQuotes } = await import('../core/args-repair.js')
+
+  // ---- ① 复评那 4 题的真因：中文正文里未转义的英文引号（不是截断）----
+  const badQuotes = '{"actions": [{"speech": "左边 n=1（0 个节点，最"胖"）", "action": "setLayer", "params": {"layer": "atoms", "visible": true}}]}'
+  const rep = repairJsonArguments(badQuotes)
+  check('未转义的英文引号能被修复（2 处），且解析出完整 actions',
+    !!rep && rep.fixed === 2 && Array.isArray(rep.args.actions) && rep.args.actions.length === 1,
+    JSON.stringify(rep && { fixed: rep.fixed, n: rep.args && rep.args.actions && rep.args.actions.length }))
+  check('引号修复不碰结构分隔符（合法 JSON 不该被改）',
+    escapeStrayQuotes('{"a":"b,}]:","c":1}').fixed === 0,
+    String(escapeStrayQuotes('{"a":"b,}]:","c":1}').fixed))
+  check('真实坏串（"相切"那段）也能整条救回，不是整批归零',
+    (() => {
+      const r = repairJsonArguments('{"actions":[{"speech":"半径和晶格常数就这样被"相切"锁死了","action":"setLayer","params":{"layer":"atoms","visible":true}},{"speech":"第二步","action":"setLayer","params":{"layer":"bonds","visible":true}}]}')
+      return !!r && r.fixed === 2 && r.args.actions.length === 2
+    })())
+
+  // ---- ② 工具层：坏引号 → 自动修好、整条入队（repaired 回执，不是 partial）----
+  {
+    const seen = []
+    const regQ = createToolRegistry({
+      tools: { hand: [{ type: 'function', function: { name: 'applySceneActions', description: 'x', parameters: { type: 'object', properties: {} } } }] },
+      handlers: {
+        applySceneActions: (args, meta) => {
+          seen.push({ n: args.actions.length, meta })
+          return { queued: args.actions.length, ...(meta && meta.repaired ? { repaired: true, repairedQuotes: meta.repaired.fixed } : {}) }
+        },
+      },
+    })
+    regQ.setNode('demo')
+    const rr = await regQ.execute('applySceneActions', badQuotes)
+    check('坏引号走"修复"而不是"截断抢救"：handler 收到完整 1 步、meta.repaired.fixed=2',
+      seen.length === 1 && seen[0].n === 1 && seen[0].meta && seen[0].meta.repaired
+        && seen[0].meta.repaired.fixed === 2 && rr.repaired === true && !rr.partial,
+      JSON.stringify({ seen: seen.length, rr }))
+  }
+
+  // ---- ③ 真截断：partial 之后只补发剩余（假 handler 断言不重发）----
+  {
+    const received = []
+    const H3 = createShellTools({
+      getActive: () => ({
+        id: 'stubmod',
+        facade: {
+          getSnapshot: () => ({ module: 'stub' }),
+          applyActions: () => ({ ok: true }),
+          sceneSemantics: null,
+        },
+      }),
+      getSceneModule: () => null,
+      sceneModuleId: () => 'stubmod',
+      getModules: () => [],
+      storyboard: {
+        applySequence: async (steps) => {
+          received.push(steps.length)
+          return {
+            queued: steps.length, accepted: steps.length, failed: [], total: steps.length,
+            perAction: steps.map((s, i) => ({ i, action: s.action, ok: true, stepIndex: i })),
+            demoId: 'd1', note: '',
+          }
+        },
+        state: () => ({ steps: [] }),
+      },
+      knowledge: { load: () => null }, skills: { load: () => null },
+    }).handlers
+    const regT = createToolRegistry({
+      tools: { hand: [{ type: 'function', function: { name: 'applySceneActions', description: 'x', parameters: { type: 'object', properties: {} } } }] },
+      handlers: { applySceneActions: H3.applySceneActions },
+    })
+    regT.setNode('demo')
+    const cut = '{"actions":[' +
+      '{"speech":"第一步","action":"setLayer","params":{"layer":"atoms","visible":true}},' +
+      '{"speech":"第二步","action":"setLayer","params":{"layer":"bonds","visible":true}},' +
+      '{"speech":"第三步还在写","action":"setLayer","params":{"layer":"wiref'
+    const p1 = await regT.execute('applySceneActions', cut)
+    check('真截断：partial + truncatedAt 指向第 3 步',
+      p1.partial === true && p1.truncatedAt && p1.truncatedAt.step === 3 && p1.truncatedAt.action === 1,
+      JSON.stringify(p1.truncatedAt))
+    // 模型按回执"只补发剩余"：第二批只带第 3 步
+    const p2 = await regT.execute('applySceneActions', JSON.stringify({
+      actions: [{ speech: '第三步', action: 'setLayer', params: { layer: 'wireframe', visible: true } }],
+    }))
+    check('partial 之后只补发剩余：两批共 3 步，没有把前 2 步重发（否则会是 5）',
+      received.join(',') === '2,1' && p2.queued === 1,
+      `received=${received.join(',')}`)
+    check('partial 回执明确写"只补发剩余部分 / 不要整条重发"',
+      /补发剩余部分/.test(String(p1.note)) && /不要整条重发/.test(String(p1.note)),
+      String(p1.note).slice(0, 90))
+  }
+
+  // ---- ④ setLayers 参数形状错：给出可照抄的正确写法 ----
+  {
+    const crystalActions = await import('../../../modules/crystal/actions.js')
+    const e1 = crystalActions.validate('setLayers', { layer: { auxiliaryBody: true } })
+    check('setLayers 收到 {layer:{…}} → 明确说形状错，并给出 {layers:{…}} 与 setLayer 两种写法',
+      !!e1.err && /layers/.test(e1.err) && /setLayer\b/.test(e1.err) && /auxiliaryBody/.test(e1.err),
+      String(e1.err))
+    const e2 = crystalActions.validate('setLayers', { auxiliaryBody: true })
+    check('setLayers 收到"图层名直接在顶层"（m3q9 的写法）→ 提示要包在 layers 里',
+      !!e2.err && /包在 layers/.test(e2.err) && /setLayer/.test(e2.err),
+      String(e2.err))
+  }
+
+  // ---- ⑤ 回合结束的「正文承诺 vs 最终动作集」----
+  {
+    const g1 = reconcileRoundPromises({
+      text: '我把两种晶胞并排对比一下。',
+      actions: [{ action: 'setLayer', params: { layer: 'atoms', visible: true } }],
+    })
+    check('正文含"并排"而最终动作里没有 openCompareView → 报缺口（compare）',
+      g1.gaps.some((g) => g.rule === 'compare') && g1.labels.indexOf('并排/对比') >= 0,
+      JSON.stringify(g1))
+    const g2 = reconcileRoundPromises({
+      text: '我把两种晶胞并排对比一下。',
+      actions: [{ action: 'openCompareView', params: { id: 'naCl', otherId: 'fcc' } }],
+    })
+    check('最终动作里有 openCompareView → 不误报', g2.gaps.length === 0, JSON.stringify(g2))
+    const g2b = reconcileRoundPromises({
+      text: '把两个取向不同的 p 轨道并排看。',
+      module: 'orbit',
+      actions: [{ action: 'setOrbitals', params: { items: [{ n: 3, l: 1, m: 0 }, { n: 3, l: 1, m: 1 }] } }],
+    })
+    check('轨道模块里"并排"已由 setOrbitals(≥2 条) 兑现 → 不误报（模块等价动作）',
+      g2b.gaps.length === 0, JSON.stringify(g2b))
+    const g3 = reconcileRoundPromises({
+      text: '最后看看八面体空隙。',
+      actions: [{ action: 'setLayers', params: { layers: { octahedral: true } } }],
+    })
+    check('正文说"八面体空隙"且最终动作开了 octahedral → 兑现',
+      g3.gaps.length === 0, JSON.stringify(g3))
+    const g4 = reconcileRoundPromises({
+      text: '最后看看八面体空隙。',
+      actions: [{ action: 'setView', params: { direction: 'top' } }],
+    })
+    check('正文说"八面体空隙"但动作只切视角 → 报缺口（interstice）',
+      g4.gaps.some((g) => g.rule === 'interstice'), JSON.stringify(g4))
+    check('本轮没有任何演示动作时不做承诺对账（纯文字里的"对比"不算承诺）',
+      reconcileRoundPromises({ text: '并排对比一下两者。', actions: [] }).gaps.length === 0)
+  }
+
+  // ---- ⑥ 端到端：回合结束提示 / 跨模块动作 ok:false / reviseDemo 重审 ----
+  {
+    const settings = { get: () => ({ apiKey: 'test-key', model: 'm', maxTokens: 512 }) }
+    const knowledge = { load: () => null }
+    const skills = { load: () => null }
+    const mkLLM = (script) => {
+      let i = 0
+      return {
+        calls: 0,
+        chat: async () => { const r = script[Math.min(i++, script.length - 1)]; return { content: '', reasoning: '', toolCalls: [], finishReason: 'stop', usage: null, ...r } },
+      }
+    }
+    /** 最小合规模块：一份词汇表 + 一条语义（承诺规则可注入）+ 可选 demos */
+    const mkStub = (id, vocab, opts = {}) => ({
+      id,
+      facade: {
+        getSnapshot: () => ({ module: id }),
+        applyActions: () => ({ ok: true }),
+        canApplyActions: () => true,
+        sceneVocabulary: { vocabulary: vocab },
+        sceneSemantics: {
+          stateFromSnapshot: () => ({ module: id }),
+          signature: () => 'sig',
+          applyAction: (s) => ({ state: s, changed: true }),
+          promiseRules: opts.promiseRules || [],
+        },
+        restoreState: () => ({ ok: true }),
+        demos: { list: () => [], byId: () => null, manifest: () => [] },
+      },
+      vocabulary: vocab,
+      defs: { read: [], query: [], hand: [], teach: [] },
+      handlers: {},
+      validate(name, params) {
+        return Object.prototype.hasOwnProperty.call(vocab, name)
+          ? { params: params || {} }
+          : { err: `当前模块不支持动作：${name}` }
+      },
+    })
+    const SYM = mkStub('symmetry', { setElementVisible: {}, playOperation: {} }, {
+      promiseRules: [{ id: 'compare', pattern: /并排|对比/, needs: ['openCompareView'], critical: true }],
+    })
+    const CRY = mkStub('crystal', { openCompareView: {}, setLayer: {}, setLayers: {} })
+
+    // ⑥-a 跨模块动作：回执必须 ok:false + 当前模块/归属模块/替代建议
+    {
+      const appX = createAgentApp({
+        modules: [SYM, CRY], settings, knowledge, skills,
+        llm: mkLLM([{ content: '' }]), node: 'explain',
+      })
+      appX.setActiveModule('symmetry')
+      const r = await appX.registry.execute('applySceneActions', JSON.stringify({
+        actions: [{ speech: '并排对比甲烷和水', action: 'openCompareView', params: { id: 'methane', otherId: 'water' } }],
+      }))
+      check('跨模块动作：回执 ok:false（不再"发了、没落地、回执 ok"）', r.ok === false, JSON.stringify(r.error))
+      check('跨模块动作：点名当前模块 symmetry / 归属 crystal / 给出 navigateTo 或切板块的替代',
+        /symmetry/.test(String(r.error)) && /crystal/.test(String(r.error))
+          && /navigateTo|切到/.test(String(r.error)), String(r.error))
+      check('跨模块动作：结构化 crossModule（面板中性提示用）',
+        Array.isArray(r.crossModule) && r.crossModule[0].action === 'openCompareView'
+          && r.crossModule[0].owners.indexOf('crystal') >= 0 && !!r.panelNote,
+        JSON.stringify(r.crossModule))
+    }
+
+    // ⑥-b 整轮结束：正文含"并排"、最终动作只有 setElementVisible → 回合结束提示
+    {
+      const llmP = mkLLM([
+        {
+          content: '我把两者并排对比一下。',
+          toolCalls: [{
+            id: 'c1', type: 'function',
+            function: {
+              name: 'applySceneActions',
+              arguments: JSON.stringify({ actions: [{ speech: '点亮一个对称元素', action: 'setElementVisible', params: { key: 'C2#1', visible: true } }] }),
+            },
+          }],
+          finishReason: 'tool_calls',
+        },
+        { content: '结论：两者点群不同。' },
+      ])
+      const appP = createAgentApp({
+        modules: [SYM, CRY], settings, knowledge, skills, llm: llmP, node: 'explain',
+      })
+      appP.setActiveModule('symmetry')
+      const notices = []
+      const summary = await appP.send('比较一下这两个分子', {
+        onNotice: (n) => notices.push(n),
+        onDone: () => {},
+      })
+      check('整轮结束产生 promiseGaps（compare），而不是只扫每步旁白',
+        Array.isArray(summary.promiseGaps) && summary.promiseGaps.indexOf('compare') >= 0,
+        JSON.stringify(summary.promiseGaps))
+      check('面板收到中性提示（kind=promise_gap，且文案不含工具名）',
+        notices.some((n) => n.kind === 'promise_gap'
+          && /并排\/对比/.test(String(n.text)) && !/openCompareView/.test(String(n.text))),
+        JSON.stringify(notices.filter((n) => n.kind === 'promise_gap')))
+      const hist = appP.conversation.getHistory()
+      const note = [...hist].reverse().find((m) => m.origin === 'internal' && /本轮自检/.test(String(m.content)))
+      check('模型可见的内部提示写进 history（下一轮可补），且 origin=internal 不会被画成学生提问',
+        !!note && /openCompareView/.test(String(note.content)), note ? String(note.content).slice(0, 40) : '(无)')
+    }
+
+    // ⑥-c reviseDemo 之后重跑审计：旧 missing 不再成立
+    {
+      const appR = createAgentApp({
+        modules: [SYM, CRY], settings, knowledge, skills,
+        llm: mkLLM([{ content: '' }]), node: 'explain',
+      })
+      appR.setActiveModule('symmetry')
+      const first = await appR.registry.execute('applySceneActions', JSON.stringify({
+        actions: [{ speech: '打开标签，看清对称元素', action: 'setElementVisible', params: { key: 'C2#1', visible: true } }],
+      }))
+      check('准备：先排一条没有承诺缺口的演示', first.demoId && (!first.missing || first.missing.length === 0),
+        JSON.stringify({ demoId: first.demoId, missing: first.missing }))
+      const rev = await appR.registry.execute('reviseDemo', JSON.stringify({
+        demoId: first.demoId, op: 'replace', index: 0,
+        step: { speech: '把甲烷和水的点群并排对比一下', action: 'setElementVisible', params: { key: 'C2#1', visible: true } },
+      }))
+      check('reviseDemo 回执带重审结果：missing 里出现 openCompareView（新旁白的承诺）',
+        rev.ok === true && Array.isArray(rev.missing) && rev.missing.indexOf('openCompareView') >= 0,
+        JSON.stringify(rev.missing))
+      check('reviseDemo 回执的 audit.steps 是**改后**的步数（旧审计结论作废）',
+        rev.audit && rev.audit.steps === 1 && /重跑审计/.test(String(rev.note)),
+        JSON.stringify(rev.audit))
+      const rec = appR.storyboard.getDemo(first.demoId)
+      check('演示记录上留下最新审计（后续读到的不是改前的 missing）',
+        rec && rec.audit && rec.audit.missing.indexOf('openCompareView') >= 0,
+        JSON.stringify(rec && rec.audit))
+    }
+  }
 }
 
 console.log(`test-core 结果：通过 ${pass} 项，失败 ${fail} 项`)

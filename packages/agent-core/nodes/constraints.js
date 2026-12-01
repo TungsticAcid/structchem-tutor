@@ -258,7 +258,13 @@ export const NODES = {
      *   （守它的断言见 tools/test-core.mjs 与 tools/test-app.mjs 的 quiz 段。）
      */
     deny: ['queryCrystal', 'getCrystalDetail', 'compareCrystals',
-      'queryOrbital', 'queryPointGroup', 'loadKnowledge',
+      'queryOrbital', 'termSymbols', 'queryPointGroup', 'combineOrbitals', 'loadKnowledge',
+      /**
+       * ★★ 2026-12-02：`termSymbols`（谱项表）与 `combineOrbitals`（两中心组合 species）
+       *   与 queryOrbital / queryPointGroup 同型 —— 题目的答案就是它们算出来的那个项集/符号。
+       *   出题/判卷节点留着它们，模型可以现场把答案推出来；故按名字减掉。
+       *   新增模块若有同型工具，也必须同步加进这个列表（漏了不会报错）。
+       */
       /**
        * ★★ 2026-12-01：`calc` / `solve` 也是"一算就出答案"的工具 —— 出题节点留着它们，
        *   模型可以现场把答案算出来（与 queryOrbital 同一条理由）。
@@ -288,7 +294,10 @@ export const NODES = {
     // ★ 只能用诊断动作，不能自由操控。`reviseDemo` 也必须一并挡掉：它是 hand 类，
     //   而 hand 类是**按类全放行**的——不显式 deny 就会自动落到本节点，
     //   而"整改演示"与"判卷时不许乱动画面"直接冲突（学生正看着诊断动作，画面不该被改）。
-    deny: ['applySceneActions', 'reviseDemo', 'playDemo', 'replayDemo', 'navigateTo'],
+    // ★★ 2026-12-02：`termSymbols` / `combineOrbitals` 也 deny —— 判卷节点能现场算出
+    //   谱项集/不可约表示，就等于能自答（与 quiz 节点同一条理由）。
+    deny: ['applySceneActions', 'reviseDemo', 'playDemo', 'replayDemo', 'navigateTo',
+      'termSymbols', 'combineOrbitals'],
     // ★ `diagnose` 是**角色**，不是工具名。
     //   原先这里写的是 `allowExtra: ['diagnoseError']` —— 那是**模块专名**，而且违反本文件
     //   上面写明的字段契约（"allowExtra 只用于中枢工具"）。同型的坑已经栽过一次：

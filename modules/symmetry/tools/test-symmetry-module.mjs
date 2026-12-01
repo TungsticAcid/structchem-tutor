@@ -968,6 +968,108 @@ console.log('\n【⑦ 显示状态：模型可驱动（此前这些功能只有�
     /unmount\(\)[\s\S]{0,400}stopAnimation/.test(pageSrc))
 }
 
+// ───────────────────────────────────────────────────────────────────────────
+// ⑨ combineOrbitals：两中心 ψ_A ± ψ_B 的**逐操作**特征标（m2q4 的修复）
+//
+// ★ 教材判据：C₂ᵥ、两个 O 的 2p_x（x ⊥ 分子平面）、ψ_A − ψ_B → A₂。
+//   错解 B₁ 的根因是只算了"A、B 互换"，漏了 C₂ 下 p_x → −p_x。这里把
+//   C₂ 那一步的 orbitalSign / swapsCenters / combinationSign **三个数**都钉住，
+//   避免"结论对但过程还是错的"这种假绿。
+// ───────────────────────────────────────────────────────────────────────────
+console.log('\n【⑨ combineOrbitals：两中心 ψ_A ± ψ_B 的逐操作特征标】')
+{
+  const C = (p) => mod.handlers.combineOrbitals(p)
+
+  const pxMinus = C({ group: 'C2v', a: 'p_x', b: 'p_x', op: 'minus' })
+  check('★ C₂ᵥ 中 p_x 的差组合 ψ_A − ψ_B → A₂（教材 a₂，不是 B₁）',
+    pxMinus.irrep === 'A2', pxMinus.irrep)
+  check('A₂ 的特征标 = (1, 1, −1, −1)',
+    JSON.stringify(pxMinus.characters) === '[1,1,-1,-1]', JSON.stringify(pxMinus.characters))
+  check('★ C₂ 那一步：p_x → −p_x（orbitalSign=−1）且 A、B 互换（swapsCenters=true）'
+    + ' ⇒ 合成 χ = (−1)×(−1) = +1',
+    (() => {
+      const s = (pxMinus.steps || []).find((x) => x.op === 'C2')
+      return !!s && s.orbitalSign === -1 && s.swapsCenters === true && s.combinationSign === 1
+    })(),
+    JSON.stringify((pxMinus.steps || []).find((x) => x.op === 'C2')))
+  check('逐操作明细都带 detail（写出变换后的轨道与符号来源，学生能看懂翻号）',
+    (pxMinus.steps || []).length === 4
+    && pxMinus.steps.every((s) => typeof s.detail === 'string' && /p_x/.test(s.detail)),
+    (pxMinus.steps || []).map((s) => s.detail).join(' | ').slice(0, 180))
+  check('★ 两中心对 Γ = (2, 0, 0, −2) → A₂ ⊕ B₁（与题解的约化一致）',
+    JSON.stringify(pxMinus.pairCharacters) === '[2,0,0,-2]'
+    && pxMinus.pairReduction.text === 'A2 + B1',
+    JSON.stringify(pxMinus.pairCharacters) + ' → ' + pxMinus.pairReduction.text)
+  check('一句话结论：ψ_A − ψ_B 属 A₂',
+    /ψ_A − ψ_B/.test(String(pxMinus.conclusion)) && /A₂/.test(String(pxMinus.conclusion)),
+    pxMinus.conclusion)
+  check('与 getCharacterTable 的 A₂ 行逐项一致（不是另一张表）', (() => {
+    const t = mod.handlers.getCharacterTable({ group: 'C2v' })
+    const row = (t.irreps || []).find((r) => r.label === 'A2')
+    return !!row && JSON.stringify(row.characters) === JSON.stringify(pxMinus.characters)
+  })())
+
+  const pxPlus = C({ group: 'C2v', a: 'p_x', b: 'p_x', op: 'plus' })
+  check('p_x 的加组合 ψ_A + ψ_B → B₁（差组合的配对项）',
+    pxPlus.irrep === 'B1', pxPlus.irrep)
+  check('加组合特征标 = (1, −1, 1, −1)',
+    JSON.stringify(pxPlus.characters) === '[1,-1,1,-1]', JSON.stringify(pxPlus.characters))
+
+  // H₂O 的 b₁ / b₂ 示例：O 的 2p_x 是 b₁；两个 H 的 1s 差组合是 b₂
+  const pxSingle = C({ group: 'C2v', a: 'p_x', b: 'p_x', op: 'minus' })
+  check('H₂O 示例：O 的 2p_x 单条轨道属 b₁', pxSingle.orbitalIrrep === 'B1', pxSingle.orbitalIrrep)
+  const sMinus = C({ group: 'C2v', a: 's', b: 's', op: 'minus' })
+  check('H₂O 示例：两个 H 1s 的差组合属 b₂', sMinus.irrep === 'B2', sMinus.irrep)
+  const sPlus = C({ group: 'C2v', a: 's', b: 's', op: 'plus' })
+  check('H₂O 示例：两个 H 1s 的加组合属 a₁', sPlus.irrep === 'A1', sPlus.irrep)
+  check('p_y 单条轨道属 b₂', C({ group: 'C2v', a: 'p_y', b: 'p_y', op: 'minus' }).orbitalIrrep === 'B2')
+  check('p_z 单条轨道属 a₁', C({ group: 'C2v', a: 'p_z', b: 'p_z', op: 'minus' }).orbitalIrrep === 'A1')
+
+  // 取向对照表：题目只说"p 轨道"时，p_x / p_y / p_z 的差组合并不相同
+  check('★ 返回 alternatives：p_x → A₂、p_y → A₁、p_z → B₂（防止把三种取向混成一个答案）',
+    (() => {
+      const alt = Object.fromEntries((pxMinus.alternatives || []).map((x) => [x.orbital, x]))
+      return alt.p_x && alt.p_x.minus === 'A2' && alt.p_y && alt.p_y.minus === 'A1'
+        && alt.p_z && alt.p_z.minus === 'B2'
+    })(),
+    JSON.stringify(pxMinus.alternatives))
+
+  // 若模型错取了 p_z，回执必须把"教材默认是 p_x → A₂"顶到它眼前
+  const pzMinus = C({ group: 'C2v', a: 'p_z', b: 'p_z', op: 'minus' })
+  check('★ 取错取向时 defaultNote 会指回教材默认 p_x → A₂（防止把 B₂ 当最终答案）',
+    /p_x/.test(String(pzMinus.defaultNote)) && /A₂/.test(String(pzMinus.defaultNote)),
+    pzMinus.defaultNote)
+
+  // 另一个群：C2h 下 p_x 的差组合 → Ag（C2 与 i 都交换中心，符号两次相消）
+  const c2h = C({ group: 'C2h', a: 'p_x', b: 'p_x', op: 'minus' })
+  check('C₂ₕ 下 p_x 差组合 → Ag（跨群仍与特征标表对齐）', c2h.irrep === 'Ag', c2h.irrep)
+
+  // 非法输入
+  check('非法群返回 error', !!C({ group: 'Xx', a: 'p_x', b: 'p_x', op: 'minus' }).error)
+  check('非法轨道返回 error', !!C({ group: 'C2v', a: 'q', b: 'q', op: 'minus' }).error)
+  check('a、b 不同种轨道返回 error', !!C({ group: 'C2v', a: 's', b: 'p_x', op: 'minus' }).error)
+  check('非法 op 返回 error', !!C({ group: 'C2v', a: 'p_x', b: 'p_x', op: 'times' }).error)
+  check('非阿贝尔群（Td）如实报"不支持"，并提示改用 reduceRep', (() => {
+    const e = String(C({ group: 'Td', a: 'p_x', b: 'p_x', op: 'minus' }).error || '')
+    return /reduceRep/.test(e)
+  })())
+
+  // 授权：query 类，quiz/grade 按名字 deny
+  const names = Object.fromEntries(['read', 'query', 'hand', 'teach']
+    .map((c) => [c, (mod.defs[c] || []).map((d) => d.function.name)]))
+  check('combineOrbitals 在 symmetry 的 query 类里（explain 可用）',
+    names.query.includes('combineOrbitals'))
+  const quizNames = resolveTools('quiz', names, mod.roles)
+  const gradeNames = resolveTools('grade', names, mod.roles)
+  const explainNames = resolveTools('explain', names, mod.roles)
+  check('quiz 节点拿不到 combineOrbitals（能算 = 能自答）',
+    !quizNames.includes('combineOrbitals'), quizNames.join(','))
+  check('grade 节点拿不到 combineOrbitals（判卷不能现场算答案）',
+    !gradeNames.includes('combineOrbitals'), gradeNames.join(','))
+  check('explain 节点拿得到 combineOrbitals（讲解时可核对 species）',
+    explainNames.includes('combineOrbitals'), explainNames.join(','))
+}
+
 console.log(`\n通过 ${pass}/${pass + fail}`)
 if (BREAK && fail === 0) {
   console.error('⚠ 造红模式下竟然全过——说明断言没有真的在检查')

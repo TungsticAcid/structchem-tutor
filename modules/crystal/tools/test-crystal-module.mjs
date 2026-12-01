@@ -1371,6 +1371,21 @@ section('演示对账（sceneSemantics）：空步剪除 / 承诺缺失 / 无承
   check('★ 同一晶体 + 干净基线 + 已在 iso：整批（切晶体/重置图层/切 iso）被判空，一步都不入队',
     allEmpty.steps.length === 0 && allEmpty.pruned.length === 1,
     `steps=${allEmpty.steps.length} pruned=${allEmpty.pruned.length}`)
+
+  /**
+   * ★★ 2026-12-02（历史 m3q9 参数回放）：`setLayers` 参数形状错
+   *   （图层名直接放在 params 顶层）如果被模拟成"无变化"，整步会在入队前被剪掉，
+   *   于是 validate 里那条可照抄的形状提示**永远发不出去**。这里守住"形状认不出来
+   *   就保守当成会变"——宁可多留一步，也要让错误回到模型眼前。
+   */
+  const badShape = auditSteps([{
+    speech: '两种对角线同时打开',
+    action: 'setLayers',
+    params: { auxiliaryBody: true, auxiliaryFace: true },
+  }], { snapshot: snapReady2, semantics: F.sceneSemantics })
+  check('形状错的 setLayers 不被当空步剪掉（否则形状提示永远发不出去）',
+    badShape.steps.length === 1 && badShape.pruned.length === 0,
+    `steps=${badShape.steps.length} pruned=${badShape.pruned.length}`)
 }
 
 console.log(`\n${'═'.repeat(60)}`)

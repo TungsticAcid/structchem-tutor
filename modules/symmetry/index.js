@@ -10,6 +10,9 @@
  */
 import { createSymmetryFacade } from './facade.js'
 import { createSymmetryTools } from './tools.js'
+// ★ 提示词里要用 t()（两中心组合的用法提示），不能写死中文：
+//   切到英文后模型收到的仍是旧语言，而这不报错。
+import { t } from './i18n/index.js'
 // ★ 必须**import 进来**，而不只是 re-export：`export { X } from '…'` 只把 X 转发出去，
 //   不在本模块作用域里绑定名字——下面 createModule 里要用到它。
 import { EXAMPLES } from './data/examples-index.js'
@@ -94,6 +97,7 @@ export function createModule(opts = {}) {
       '★ 点群符号与对称元素清单**一律用 queryPointGroup 取得**，不要凭记忆判断——',
       '  「水是 C2v」你当然记得，但「联苯是 D2h 还是 D2d」这类正是本模块要解决的问题，',
       '  而它与你的记忆不一致时，正确的一方永远是从结构算出来的那个。',
+      t('symmetry.roleHint.combine'),
       '讲解时常与群论概念（对称元素、共轭类、不可约表示）配合；特征标表数据在知识库里。',
       'id 必须来自 listExamples 的返回值，不可编造。',
     ].join('\n'),

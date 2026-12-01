@@ -310,13 +310,27 @@ export function applyActionToState(state, action) {
       applyLoadCrystal(st, p.crystalId)
       break
     case 'setLayers': {
-      const patch = changedLayerPatch(st, p.layers)
+      /**
+       * ★★ 2026-12-02（用历史 m3q9 参数回放时发现）：形状错的 `setLayers`
+       *   （`params:{auxiliaryBody:true}` 而不是 `{layers:{…}}`）会让
+       *   `changedLayerPatch` 得到空 patch ⇒ 这一步被判成"与当前画面相同"、
+       *   **在入队前就被剪掉**，于是 `validate` 里那条可照抄的形状提示永远发不出去，
+       *   模型只看到"已跳过 1 步"，不知道写错了。
+       *   ⇒ 参数形状认不出来时，必须保守地当成"会改变画面"（保持旧纪律：
+       *     没依据时宁可留一个冗余动作，也不要把学生的演示剪掉）。
+       */
+      const L = p.layers
+      if (!L || typeof L !== 'object' || Array.isArray(L)) return { state: st, changed: true }
+      const patch = changedLayerPatch(st, L)
       if (!Object.keys(patch).length) return { state: st, changed: false }
       // ★ 不按 applyLayerPatch 的"可见"返回值提前返回：子层可以单独预置（见 stateSignature）
       applyLayerPatch(st, patch)
       break
     }
     case 'setLayer': {
+      if (typeof p.layer !== 'string' || !Object.prototype.hasOwnProperty.call(LAYER_PROPS, p.layer)) {
+        return { state: st, changed: true }
+      }
       const patch = changedLayerPatch(st, { [p.layer]: p.visible !== false })
       if (!Object.keys(patch).length) return { state: st, changed: false }
       applyLayerPatch(st, patch)

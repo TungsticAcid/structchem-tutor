@@ -88,7 +88,9 @@ export default {
   //   无关，已归中枢提供（CORE_TOOLS + packages/agent-core/app.js）。
   tools: {
     read: [],
-    query: ['queryOrbital'],
+    // ★★ 2026-12-02：`termSymbols`（电子组态 → 谱项表）进 query 类。
+    //   它与 queryOrbital 同一条理由：数值/项集必须由程序算，模型不得口算。
+    query: ['queryOrbital', 'termSymbols'],
     hand: [],
     /**
      * teach 类由**注入的引擎**提供实现（见 modules/orbit/tools.js 的 `if (quiz)` 等）。

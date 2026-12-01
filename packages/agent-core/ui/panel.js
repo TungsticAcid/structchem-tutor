@@ -2668,6 +2668,13 @@ let lastDemoId = null
           addChip('输出预算已用尽，正在再要一次「只给结论」的短回答…', 'warn')
         } else if (n.kind === 'param_downgrade') {
           addChip(n.text, 'warn')
+        } else if (n.kind === 'promise_gap') {
+          /**
+           * ★★ 2026-12-02（复评 Top4）：正文承诺了"并排/对比/八面体空隙"，
+           *   但本轮最终演示里没有对应画面。中性告知（不写工具名、不标红），
+           *   下一轮补上即可 —— 这不是错误，是"还差一步"。
+           */
+          addChip(n.text, 'info')
         }
       },
       onToolCall(info) {
@@ -2749,6 +2756,14 @@ let lastDemoId = null
             s.insertAdjacentHTML('beforeend',
               '<span class="agent-act-err">· ' + escapeHtml(T('{n} 个动作未执行', { n: failed.length })) + '</span>')
           }
+        }
+        /**
+         * ★★ 2026-12-02（复评 Top4：跨模块动作静默不落地）：动作不属于当前板块时，
+         *   回执带 `panelNote`（不含工具名的一句话）。标在气泡旁边，学生才知道
+         *   "这一步没画出来"不是自己看漏了。
+         */
+        if (info.result && info.result.panelNote) {
+          addChip(info.result.panelNote, 'info')
         }
         // ★ 把回执里的 perAction / demoId 落到气泡上：逐行「引用」+ 底部「重播这个演示」。
         //   少了这一步，"演示可寻址"在界面上就没有落点——学生看到的是 6 行动作，

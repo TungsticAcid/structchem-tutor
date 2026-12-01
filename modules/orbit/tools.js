@@ -15,6 +15,9 @@
 import { OM } from './core/math.js'
 import { Observables } from './core/observables.js'
 import { Hybrids } from './core/hybrids.js'
+// ★ 谱项：**程序枚举 microstate** 后按最大 M_L/M_S 递推扣除（见 core/terms.js）。
+//   不要退回手写表——m1q6 的反例就是"凭记忆给项集、再用态数配平说服自己"。
+import { termSymbols as computeTermSymbols } from './core/terms.js'
 // ★ 字典的副作用 import：下面的 def() 里那些说明文字在**模块求值阶段**就要取译文。
 import './i18n.js'
 import { t } from '../../packages/i18n/index.js'
@@ -82,12 +85,75 @@ export function createOrbitTools(opts = {}) {
         set: { type: 'string', enum: ['sp3', 'sp2', 'sp'],
           description: () => t('orbit.tool.queryOrbital.p.set') },
       }, ['kind']),
+      /**
+       * ★★ 2026-12-02（复评 m1q6）：谱项工具。
+       *   输入组态即可，**所有**谱项、基态、简并度与态数校验都由 core/terms.js 算出。
+       *   config 允许字符串（d2 / p3 / f2）或 {l,n}；schema 里两者都给，模型按习惯选。
+       */
+      def('termSymbols', () => t('orbit.tool.termSymbols.desc'), {
+        config: { type: 'string', description: () => t('orbit.tool.termSymbols.p.config') },
+        l: { type: 'integer', description: () => t('orbit.tool.termSymbols.p.l') },
+        n: { type: 'integer', description: () => t('orbit.tool.termSymbols.p.n') },
+      }, []),
     ],
     hand: [],
     teach: [],
   }
 
+  /** S 可能是半整数（p³ 的基态 S=3/2）—— 回执里写成 3/2，不要写成 1.5 */
+  const spinText = (S) => (Number.isInteger(S) ? String(S) : (2 * S) + '/2')
+
+  /** 谱项工具的错误码 → 模型能据此改对的说法 */
+  const termError = (r) => {
+    switch (r.error) {
+      case 'badConfig': return { error: t('orbit.tool.err.term.badConfig') }
+      case 'badL': return { error: t('orbit.tool.err.term.badL', { l: r.l }) }
+      case 'badN': return { error: t('orbit.tool.err.term.badN', { n: r.n }) }
+      case 'tooManyElectrons':
+        return {
+          error: t('orbit.tool.err.term.tooMany', {
+            orbital: r.orbital, l: r.l, n: r.n, max: r.capacity,
+          }),
+        }
+      default: return { error: t('orbit.tool.err.term.unknown', { code: r.error }) }
+    }
+  }
+
   const handlers = {
+    /**
+     * 谱项表：**全部**由 core/terms.js 枚举 microstate 推出。
+     * ★ 回执里同时给"逐项谱项 + 基态 + 态数校验"三样，模型无法只挑一项引用而不自检。
+     */
+    termSymbols(p) {
+      // 兼容三种入参：config 字符串、config 对象、顶层的 l/n
+      let cfg = p && p.config != null ? p.config : null
+      if (cfg == null && p && p.l != null && p.n != null) cfg = { l: p.l, n: p.n }
+      if (cfg && typeof cfg === 'object' && !Array.isArray(cfg)
+        && p && p.l != null && p.n != null) {
+        cfg = { l: p.l, n: p.n }
+      }
+      const r = computeTermSymbols(cfg)
+      if (r.error) return termError(r)
+      const g = r.ground
+      return {
+        ...r,
+        ground: g ? {
+          ...g,
+          reason: t('orbit.tool.termSymbols.groundReason', {
+            term: g.term, S: spinText(g.S), L: g.L,
+            multiplicity: g.multiplicity, degeneracy: g.degeneracy,
+          }),
+        } : null,
+        summary: t('orbit.tool.termSymbols.summary', {
+          config: r.config, orbital: r.orbital, l: r.l, n: r.n,
+          count: r.termCount, sum: r.checks.degeneracySum,
+          microstates: r.microstates, capacity: r.checks.capacity,
+          ground: g ? g.term : '—',
+        }),
+        note: t('orbit.tool.note.terms'),
+      }
+    },
+
     /**
      * 确定性查询。**逐字移植上游实现**——包括每条 note 与 formula。
      *

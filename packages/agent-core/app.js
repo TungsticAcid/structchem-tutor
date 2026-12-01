@@ -40,11 +40,109 @@ import { createToolRegistry } from './core/tool-registry.js'
 //   "把数值算对"与具体学科无关，轨道/对称/晶体三个模块都要用（见 core/calc.js 头注释）。
 import { evaluateExpression, eigenSymmetric } from './core/calc.js'
 // ★ 演示入队前的「旁白 ↔ 画面状态」对账（模块无关的流程；状态模型由各模块注入）
-import { auditSteps, remapPerAction } from './core/step-audit.js'
+import { auditSteps, remapPerAction, promiseGaps } from './core/step-audit.js'
 import { buildNodePrompt, listNodes, NODES, GRANT_CLASSES } from './nodes/constraints.js'
 // ★ 契约已提升为独立包（packages/module-contract/），此处用固定深度的相对路径引用
 //   ——不用 alias，是为了让 packages/ 被原样复制到下游镜像时这条路径依然成立。
 import { assertModuleContract } from '../module-contract/index.js'
+
+/**
+ * 整轮结束时的「正文承诺 ↔ 最终动作集」对账规则。
+ *
+ * ★★ 2026-12-02（复评 Top4：`missing` 全轮 0 次）：
+ *   现有的 `step-audit` 只扫**每一步的旁白**，而"并排/对比/八面体空隙"这类承诺
+ *   大多写在**正文**里（m3q10 的"并排 Cu"/"右侧八面体"、m3q9 的"两种对角线
+ *   同时打开"）⇒ 整轮下来一条缺口都报不出来。
+ *   这里把规则词表收窄到**最会让学生去找画面的四个词**（并排/对比/八面体空隙/
+ *   看看空隙），只在"本轮确实排过演示动作"时才查，避免把正文里的比喻也当成承诺。
+ *
+ * ★ 满足判据是**最终动作集**（不是某一步）：模型可以先在一步里开图层、再用
+ *   reviseDemo 改掉；只要最终演示里真有 openCompareView / 八面体图层就算兑现。
+ */
+export const ROUND_PROMISE_RULES = [
+  {
+    id: 'compare',
+    pattern: /并排|对比/,
+    needs: ['openCompareView'],
+    critical: true,
+    report: 'openCompareView',
+  },
+  {
+    id: 'interstice',
+    pattern: /八面体空隙|看看空隙/,
+    needs: ['setLayer', 'setLayers'],
+    critical: true,
+    report: 'octahedral',
+    /** 空隙的满足条件要看参数：只开 octahedral 子层不够，还需要总开关或同批动作 */
+    satisfied: (acts) => (Array.isArray(acts) ? acts : []).some((a) => {
+      if (!a) return false
+      if (a.action === 'octahedral') return true
+      const p = a.params || {}
+      if (a.action === 'setLayer') {
+        return (p.layer === 'octahedral' || p.layer === 'tetrahedral' || p.layer === 'interstices')
+          && p.visible !== false
+      }
+      if (a.action === 'setLayers') {
+        const layers = p.layers || p
+        return (layers.octahedral === true || layers.tetrahedral === true || layers.interstices === true)
+      }
+      return false
+    }),
+  },
+]
+
+/** 规则 id → 给模型/面板看的短语（走 i18n，中英各一条） */
+function promiseLabel(ruleId) {
+  if (ruleId === 'compare') return t('agent.promise.label.compare')
+  if (ruleId === 'interstice') return t('agent.promise.label.interstice')
+  return ruleId
+}
+
+/**
+ * "并排/对比"在某个模块里**兑现**的判据。
+ *
+ * ★ 不能只认 `openCompareView`：轨道模块没有对比页，"把两个轨道并排画出来"
+ *   就是一次 `setOrbitals({items:[…≥2]})`（m1q8 的演示正是这样做的）。
+ *   只认对比页会把一次**已经做到**的并排报成缺口 —— 误报比漏报更伤信任。
+ */
+function compareSatisfied(acts, moduleId) {
+  const list = Array.isArray(acts) ? acts : []
+  if (list.some((a) => a && a.action === 'openCompareView')) return true
+  if (moduleId === 'orbit') {
+    return list.some((a) => a && a.action === 'setOrbitals'
+      && a.params && Array.isArray(a.params.items) && a.params.items.length >= 2)
+  }
+  return false
+}
+
+/**
+ * 对一次完整回合做「正文承诺 vs 最终动作集」对账。
+ *
+ * @param {Object} o
+ * @param {string} [o.text]     本轮累计的 assistant 正文
+ * @param {string[]} [o.speeches] 最终演示各步的旁白（reviseDemo 改过的也包括）
+ * @param {Array} [o.actions]   最终真正入队的动作 [{action, params}]
+ * @returns {{gaps:Array<{rule:string,label:string,action:string}>, labels:string[]}}
+ *   `gaps` 为空 = 没有未兑现的承诺。**不阻断任何东西**，只用于回合结束的提示。
+ */
+export function reconcileRoundPromises(o = {}) {
+  const actions = Array.isArray(o.actions) ? o.actions.filter((a) => a && a.action) : []
+  const text = [String(o.text || '')].concat((o.speeches || []).map(String)).join('\n')
+  if (!actions.length || !text.trim()) return { gaps: [], labels: [] }
+  const rules = ROUND_PROMISE_RULES.map((r) => (r.id === 'compare'
+    ? Object.assign({}, r, { satisfied: (acts) => compareSatisfied(acts, o.module) })
+    : r))
+  const found = promiseGaps(actions, text, rules, null)
+  const labels = []
+  for (const g of found) {
+    const label = promiseLabel(g.rule)
+    if (labels.indexOf(label) < 0) labels.push(label)
+  }
+  return {
+    gaps: found.map((g) => ({ rule: g.rule, label: promiseLabel(g.rule), action: g.action })),
+    labels,
+  }
+}
 
 /**
  * 把各模块声明的路由拼成中枢的导航表（home 那条由中枢自己提供）。
@@ -323,6 +421,27 @@ export function createShellTools(ctx) {
   const noModule = { error: t('agent.tool.noModule') }
 
   /**
+   * 把"这一批真的进/改了演示的动作"记进本轮日志（`ctx.recordActions`）。
+   * 只用于**回合结束**的「正文承诺 vs 最终动作集」对账（见 reconcileRoundPromises）：
+   * 校验失败的动作不能算兑现，所以调用方只在成功后传进来。
+   */
+  function logStepActions(steps) {
+    if (typeof ctx.recordActions !== 'function') return
+    const out = []
+    for (const s of (Array.isArray(steps) ? steps : [])) {
+      if (!s) continue
+      const group = (Array.isArray(s.actions) && s.actions.length) ? s.actions : [s]
+      for (const a of group) {
+        const name = a && (a.action || a.name)
+        if (name) out.push({ action: name, params: a.params || {}, speech: s.speech })
+      }
+    }
+    if (out.length) {
+      try { ctx.recordActions(out) } catch (e) { /* 记录失败不影响动作本身 */ }
+    }
+  }
+
+  /**
    * 「这个动作/快照该属于哪个模块」：当前模块优先，其次宿主记的最近一个场景模块。
    * ★ 由 createAgentApp 注入（它才知道 activeId 与宿主回落值）；缺省时退回 getActive。
    */
@@ -443,6 +562,15 @@ export function createShellTools(ctx) {
           })
           : t('agent.tool.applySceneActions.partialEnd', { kept: kept.length }))
       }
+      /**
+       * ★★ 2026-12-02：参数里有未转义的英文双引号（`最"胖"` 一类），
+       *   工具层已经**整条修好**再入队（不是截断，也不丢步骤）。回执必须说一声，
+       *   否则模型会以为原样的写法没问题、下次照写。
+       */
+      const repaired = (meta && meta.repaired) ? meta.repaired : null
+      if (repaired) {
+        auditNotes.push(t('agent.tool.applySceneActions.repaired', { n: repaired.fixed }))
+      }
 
       /**
        * 整批都是"与当前画面相同"的动作 ⇒ **不入队**，如实回执。
@@ -488,7 +616,45 @@ export function createShellTools(ctx) {
       const perAction = (audited && !recovered)
         ? remapPerAction(r.perAction, audit.srcIndexes, audit.pruned, actions)
         : r.perAction
+      /**
+       * ★★ 2026-12-02（复评 Top4：m2q3 在 symmetry 里发 `openCompareView`，
+       *   该动作只在 crystal 实现 → 未落地，但回执里没有 `ok:false`，模型以为成功）：
+       *   校验失败**必须**顶到回执顶层，并指名"当前模块 / 动作归哪个模块 / 怎么改"。
+       *   只留在 `failed[]` 里等于静默：模型看到 queued=2 就继续往下讲了。
+       */
+      const failedList = Array.isArray(r.failed) ? r.failed : []
+      const cross = failedList.filter((f) => f && f.crossModule).map((f) => f.crossModule)
+      const failErrors = failedList.map((f) => (f && f.error) || '').filter(Boolean)
+      const uniqErrors = failErrors.filter((e, i) => failErrors.indexOf(e) === i)
+      /**
+       * 只把**真的入队**的动作记进本轮日志（供回合结束的承诺对账）：
+       * 校验失败的（含跨模块）不能算兑现 —— 那正是 m2q3 的漏洞。
+       */
+      if (typeof ctx.recordActions === 'function') {
+        const badIdx = new Set(failedList.map((f) => f && f.i).filter((x) => x != null))
+        const accepted = []
+        kept.forEach((step, i) => {
+          if (badIdx.has(i)) return
+          const group = (Array.isArray(step.actions) && step.actions.length) ? step.actions : [step]
+          for (const ga of group) {
+            if (ga && ga.action) accepted.push({ action: ga.action, params: ga.params || {}, speech: step.speech })
+          }
+        })
+        try { ctx.recordActions(accepted) } catch (e) { /* 记录失败不影响动作本身 */ }
+      }
       return {
+        /**
+         * ★ 只要有一步被拒（参数错 / 动作不属于本模块），就不是"全部成功"。
+         *   `ok:false` 让面板与模型都看得见；错误文本直接可操作。
+         */
+        ...(failedList.length ? {
+          ok: false,
+          error: uniqErrors.join(' ') || t('agent.sb.execFailed'),
+        } : {}),
+        ...(cross.length ? {
+          crossModule: cross,
+          panelNote: t('agent.storyboard.actionOtherModulePanel', { n: cross.length }),
+        } : {}),
         queued: r.queued || 0,
         accepted: r.accepted || 0,
         failed: r.failed,
@@ -519,6 +685,7 @@ export function createShellTools(ctx) {
         } : {}),
         note: [r.note, t('agent.tool.applySceneActions.hint')]
           .concat(auditNotes).filter(Boolean).join(' '),
+        ...(repaired ? { repaired: true, repairedQuotes: repaired.fixed, actions: kept } : {}),
       }
     },
 
@@ -593,6 +760,7 @@ export function createShellTools(ctx) {
          */
         { origin: 'script', module: sceneModuleId(), newDemo: true, label: script.title },
       )
+      logStepActions(script.steps)
       return {
         ok: true,
         // ★ 两个 id 别混：`demoScriptId` 是**脚本**（nacl-6，固定不变），
@@ -627,6 +795,7 @@ export function createShellTools(ctx) {
        *   刷新后要能重建出来。
        */
       const rec = ctx.storyboard.getDemo ? ctx.storyboard.getDemo(r.demoId) : null
+      logStepActions((rec && rec.steps) || [])
       return {
         ok: true,
         demoId: r.demoId,
@@ -658,10 +827,56 @@ export function createShellTools(ctx) {
         (p && p.step) || {},
       )
       if (!r || !r.ok) return { ok: false, error: (r && r.error) || t('agent.tool.reviseDemo.failed') }
+      /**
+       * ★★ 2026-12-02（复评 Top4：m3q9 两次 reviseDemo 之后"两种对角线同时打开"
+       *   那一步被改掉，但旧的审计结论还留着）：steps 变了，旧的 missing/空步结论
+       *   就不再成立 ⇒ 改完**立刻重跑一次该演示的审计**（只查承诺，不剪步：
+       *   演示已经播过/正在播，用当前快照模拟"画面变没变"只会把已播步骤全判成空步）。
+       *   `missing` 直接进回执顶层，模型下一句就知道还要不要补。
+       */
+      let reaudit = null
+      const rec = ctx.storyboard.getDemo ? ctx.storyboard.getDemo(r.demoId) : null
+      if (rec && rec.steps && rec.steps.length && a.facade && a.facade.sceneSemantics) {
+        try {
+          reaudit = auditSteps(
+            rec.steps.map((s) => ({
+              actions: (Array.isArray(s.actions) && s.actions.length)
+                ? s.actions
+                : [{ action: s.name, params: s.params }],
+              speech: s.speech,
+            })),
+            {
+              snapshot: typeof a.facade.getSnapshot === 'function' ? a.facade.getSnapshot() : null,
+              semantics: a.facade.sceneSemantics,
+              promisesOnly: true,
+            },
+          )
+        } catch (e) { reaudit = null }
+      }
+      if (reaudit && reaudit.usable) {
+        rec.audit = {
+          steps: rec.steps.length,
+          missing: reaudit.missing,
+          warnings: reaudit.warnings.length,
+          at: Date.now(),
+        }
+      }
+      // 演示内容变了 ⇒ 本轮"最终动作集"要按改后的这份重记（供回合结束对账）
+      logStepActions((rec && rec.steps) || [])
+      const noteParts = [r.mode === 'reload'
+        ? t('agent.tool.reviseDemo.noteReload', { step: r.resumedAt })
+        : t('agent.tool.reviseDemo.noteInplace')]
+      if (reaudit && reaudit.usable) {
+        noteParts.push(reaudit.missing.length
+          ? t('agent.tool.reviseDemo.reauditMissing', { steps: rec.steps.length, missing: reaudit.missing.join(' / ') })
+          : t('agent.tool.reviseDemo.reauditOk', { steps: rec.steps.length }))
+      }
       return Object.assign(r, {
-        note: r.mode === 'reload'
-          ? t('agent.tool.reviseDemo.noteReload', { step: r.resumedAt })
-          : t('agent.tool.reviseDemo.noteInplace'),
+        note: noteParts.filter(Boolean).join(' '),
+        ...(reaudit && reaudit.usable ? {
+          missing: reaudit.missing,
+          audit: rec.audit,
+        } : {}),
       })
     },
 
@@ -826,6 +1041,25 @@ export function createAgentApp(opts = {}) {
     if (!f || typeof f.listIds !== 'function') return null
     try { return new Set(f.listIds()) } catch (e) { return null }
   }
+  /**
+   * 某个动作名**归哪些模块**（各模块词汇表里查）。
+   *
+   * ★★ 2026-12-02（复评 Top4：m2q3 在 symmetry 里发 `openCompareView`，该动作只在
+   *   crystal 实现）：跨模块非法动作原先只报一句"当前模块不支持动作：X"，
+   *   模型不知道 X 属于哪、也不知道该切板块还是换动作 ⇒ 只能整条重发或放弃。
+   *   这里把"归谁"算出来，回执就能给出**可操作的替代**。
+   */
+  function actionOwners(name) {
+    const owners = []
+    for (const m of modules.values()) {
+      const vocab = m.vocabulary
+        || (m.facade && m.facade.sceneVocabulary && m.facade.sceneVocabulary.vocabulary)
+        || {}
+      if (Object.prototype.hasOwnProperty.call(vocab, name)) owners.push(m.id)
+    }
+    return owners
+  }
+
   const storyboard = createStoryboard({
     vocabulary: {},                       // 由 setActiveModule 换成当前模块的词汇表
     /**
@@ -855,7 +1089,25 @@ export function createAgentApp(opts = {}) {
       }
       const m = modules.get(moduleId || sceneModuleId())
       if (!m || !m.validate) return { err: t('agent.storyboard.unsupportedAction', { name }) }
-      return m.validate(name, params)
+      const r = m.validate(name, params)
+      if (r && r.err) {
+        /**
+         * ★★ 跨模块非法动作：不再只说"本模块不支持"。
+         *   给出（当前模块、归属模块、替代做法）三件事，并带上结构化 `crossModule`，
+         *   让工具回执能置 `ok:false`（绝不能"发了、没落地、回执 ok"）。
+         */
+        const owners = actionOwners(name).filter((id) => id !== m.id)
+        if (owners.length) {
+          const cross = { action: name, current: m.id, owners }
+          return {
+            err: t('agent.storyboard.actionOtherModule', {
+              name, current: m.id, owners: owners.join(' / '), owner: owners[0],
+            }),
+            crossModule: cross,
+          }
+        }
+      }
+      return r
     },
     /**
      * 执行一步。
@@ -1095,6 +1347,42 @@ export function createAgentApp(opts = {}) {
    * （模块没提供 demos，那四个演示工具就不存在；没提供 listIds，就没有 navigateTo）。
    * 见 createShellTools 里的说明：模型看得见却调不动，会白白浪费一轮。
    */
+  /**
+   * 本轮**最终真正入队/保留**的动作（跨 applySceneActions / reviseDemo / playDemo）。
+   *
+   * ★★ 2026-12-02（复评 Top4）：正文里的承诺只扫"每步旁白"是查不到的 ——
+   *   需要一个"整轮视角"的动作集。这里由各动作工具在**成功之后**回报，
+   *   回合结束时交给 `reconcileRoundPromises` 对账。校验失败的不会被记进来
+   *   （那正是"说了没做"要抓的形态）。
+   */
+  const roundActions = []
+  function recordRoundActions(list) {
+    for (const a of (Array.isArray(list) ? list : [])) {
+      if (a && a.action) roundActions.push(a)
+    }
+  }
+
+  /**
+   * 回合结束的对账：把结果做成**模型可见的内部消息** + **面板可见的中性提示**。
+   * ★ 不阻断、不重发、不改演示：模型下一轮自己决定补动作还是改措辞。
+   */
+  function finishRoundPromises(text) {
+    if (!roundActions.length) return null
+    const r = reconcileRoundPromises({
+      text,
+      module: sceneModuleId(),
+      speeches: roundActions.map((a) => a.speech).filter(Boolean),
+      actions: roundActions,
+    })
+    if (!r.gaps.length) return null
+    const list = r.labels.join('、')
+    return {
+      gaps: r.gaps.map((g) => g.rule),
+      note: t('agent.promise.gapNote', { list }),
+      notices: [{ kind: 'promise_gap', text: t('agent.promise.gapPanel', { list }) }],
+    }
+  }
+
   function makeShell() {
     const m = modules.get(activeId)
     return createShellTools({
@@ -1113,6 +1401,8 @@ export function createAgentApp(opts = {}) {
       storyboard, knowledge, skills,
       demos: (m && m.facade && m.facade.demos) || null,
       onIntent: handleIntent,
+      // ★ 回合结束对账用的"最终动作集"：各动作工具成功后回报（见 recordRoundActions）
+      recordActions: recordRoundActions,
       // ★ 播放动作前"把目标模块的页面叫回来"的能力由宿主提供（见 ensureModuleReady 的注释）
       ensureModuleReady: typeof opts.ensureModuleReady === 'function' ? opts.ensureModuleReady : null,
     })
@@ -1184,6 +1474,13 @@ export function createAgentApp(opts = {}) {
     //   闭包住旧那个会让冻结落在没人用的对象上。
     beginToolRound: () => registry.freezeRound(),
     endToolRound: () => registry.endRound(),
+    /**
+     * ★★ 2026-12-02（复评 Top4）：**整轮结束**时做一次"正文承诺 vs 最终动作集"对账。
+     *   放在对话循环里（而不是 app.send 之后）有两个原因：
+     *     ① 内部提示能写进 history，模型下一轮真的看得见（"下一轮可补"）；
+     *     ② summary 在 onDone 之前成型，面板能在同一回合的收尾里显示中性提示。
+     */
+    onRoundEnd: ({ text }) => finishRoundPromises(text),
     getSnapshotText: () => (activeId ? perception.toCompactText() : ''),
     /**
      * ★★ 2026-11-29：历史预算**按模型窗口动态算**（原先写死 24000）。
@@ -1307,6 +1604,8 @@ export function createAgentApp(opts = {}) {
       // ★ 先按这句话的内容决定该在哪个模块下回答，再进入对话循环。
       //   宿主可用 shouldAutoRoute 把自动路由限定在"没有模块归属的页面"上（见函数说明）。
       maybeAutoRoute(text)
+      // ★ 本轮动作日志按轮清零：对账只该看这一轮真正排过的演示
+      roundActions.length = 0
       return conversation.send(text, handlers)
     },
     getTools: () => registry.available(),

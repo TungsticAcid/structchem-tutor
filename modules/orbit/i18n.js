@@ -1877,4 +1877,81 @@ export const en = {
     + '★ A hybrid orbital is a **special case of a superposition**, with the coefficients fixed uniquely by symmetry.',
 }
 
+/**
+ * ★★ 2026-12-02：谱项工具（复评 m1q6）。
+ *   这段文案会原样进模型上下文，所以把"为什么不能凭记忆"和"CG 全串 ≠ 削减后的谱项"
+ *   直接写进工具说明里 —— 只写一句"计算谱项"挡不住同一个错。
+ */
+Object.assign(zh, {
+  'orbit.tool.termSymbols.desc':
+    '输入电子组态（等价电子数 n 与角量子数 l），返回**全部原子谱项** ²S+1L（按洪特规则排序）、'
+    + '基态谱项与理由、每个谱项的 L / S / 多重度 / 简并度 (2S+1)(2L+1)，'
+    + '以及 Σ 简并度 = C(2(2l+1), n) 的微观状态数校验。'
+    + '★ 谱项由程序**枚举 microstate**（m_l、m_s 组合，电子不可区分、Pauli 禁戒）后按'
+    + '「最大 M_L / M_S 递推扣除」得到，不是查表；等价电子的 Pauli 削减已经含在内。'
+    + '★ 问「d² / p³ / f² 各有哪些谱项、基态是什么」时**必须调用本工具**：不要凭记忆给项集，'
+    + '也不要把 CG 级数给出的候选全串当成削减后的谱项。',
+  'orbit.tool.termSymbols.p.config':
+    '电子组态，如 "d2"（d²）、"p3"、"p2"、"f2"；也接受 {l:2,n:2} 对象。'
+    + 'n 是等价电子数，l 是角量子数（0=s, 1=p, 2=d, 3=f）',
+  'orbit.tool.termSymbols.p.l': '角量子数 l（0=s, 1=p, 2=d, 3=f）；与 n 一起用时可替代 config',
+  'orbit.tool.termSymbols.p.n': '等价电子数 n（不得超过 2(2l+1)）；与 l 一起用时可替代 config',
+  'orbit.tool.termSymbols.summary':
+    '组态 {config}（l={l}, n={n}）：{count} 个谱项；'
+    + 'Σ(2S+1)(2L+1) = {sum} = C({capacity},{n}) = {microstates} ✓；基态 {ground}。',
+  'orbit.tool.termSymbols.groundReason':
+    '基态 {term}：Hund 第一规则取最大 S（S={S}），第二规则在最大 S 中取最大 L（L={L}）；'
+    + '该谱项的简并度 (2S+1)(2L+1) = {degeneracy}。',
+  'orbit.tool.note.terms':
+    '谱项表由程序枚举 microstate 后递推扣除得到；Σ 简并度必须等于组合数 C(2(2l+1), n) —— '
+    + '回执里的 checks 已完成这一步校验。引用时原样使用，不要自己改项集或重排基态。',
+  'orbit.tool.err.term.badConfig':
+    '无法解析电子组态：请用 "d2" / "p3" / "p2" / "f2" 这样的写法，或传 {l:2,n:2}。',
+  'orbit.tool.err.term.badL': '角量子数 l 必须是 0..3 的整数（s/p/d/f），收到：{l}',
+  'orbit.tool.err.term.badN': '等价电子数 n 必须是非负整数，收到：{n}',
+  'orbit.tool.err.term.tooMany':
+    '{orbital} 壳层（l={l}）最多容纳 2(2l+1)={max} 个电子，收到 n={n} —— Pauli 禁戒。',
+  'orbit.tool.err.term.unknown': '谱项计算失败：{code}',
+})
+Object.assign(en, {
+  'orbit.tool.termSymbols.desc':
+    'Given an electron configuration (equivalent-electron count n and angular momentum l), return **all atomic '
+    + 'term symbols** ²S+1L sorted by Hund\'s rules, the ground term and why, each term\'s L / S / multiplicity / '
+    + 'degeneracy (2S+1)(2L+1), and the microstate-count check Σ degeneracy = C(2(2l+1), n). '
+    + '★ The terms are obtained by **enumerating microstates** (m_l, m_s combinations; electrons '
+    + 'indistinguishable, Pauli forbidden) and then recursively subtracting the largest (M_L, M_S) cells — this '
+    + 'is not a lookup table; the Pauli reduction for equivalent electrons is already included. '
+    + '★ For "which terms do d² / p³ / f² have, and what is the ground term", **you must call this tool**: do not '
+    + 'recite a term set from memory, and do not mistake the full CG-series candidate string for the '
+    + 'Pauli-reduced terms.',
+  'orbit.tool.termSymbols.p.config':
+    'electron configuration, e.g. "d2" (d²), "p3", "p2", "f2"; a {l:2,n:2} object is also accepted. '
+    + 'n is the equivalent-electron count, l the angular momentum (0=s, 1=p, 2=d, 3=f)',
+  'orbit.tool.termSymbols.p.l': 'angular momentum l (0=s, 1=p, 2=d, 3=f); with n it can replace config',
+  'orbit.tool.termSymbols.p.n': 'equivalent-electron count n (must not exceed 2(2l+1)); with l it can replace config',
+  'orbit.tool.termSymbols.summary':
+    'Configuration {config} (l={l}, n={n}): {count} terms; '
+    + 'Σ(2S+1)(2L+1) = {sum} = C({capacity},{n}) = {microstates} ✓; ground term {ground}.',
+  'orbit.tool.termSymbols.groundReason':
+    'Ground term {term}: Hund\'s first rule takes the largest S (S={S}); within that S the second rule takes '
+    + 'the largest L (L={L}); its degeneracy is (2S+1)(2L+1) = {degeneracy}.',
+  'orbit.tool.note.terms':
+    'The term table is computed by enumerating microstates and recursively subtracting terms; Σ degeneracy must '
+    + 'equal C(2(2l+1), n) — the checks field in the reply already performs this check. Quote it as-is; do not '
+    + 'change the term set or reorder the ground term.',
+  'orbit.tool.err.term.badConfig':
+    'Cannot parse the electron configuration: use a form such as "d2" / "p3" / "p2" / "f2", or pass {l:2,n:2}.',
+  'orbit.tool.err.term.badL': 'angular momentum l must be an integer 0..3 (s/p/d/f); got: {l}',
+  'orbit.tool.err.term.badN': 'the equivalent-electron count n must be a non-negative integer; got: {n}',
+  'orbit.tool.err.term.tooMany':
+    'the {orbital} shell (l={l}) holds at most 2(2l+1)={max} electrons; got n={n} — Pauli forbidden.',
+  'orbit.tool.err.term.unknown': 'term-symbol computation failed: {code}',
+})
+
+zh['orbit.roleHint'] += '\n★ 问电子组态 / 谱项（如 d²、p³ 有哪些谱项、基态是什么）时，**必须调用 termSymbols** —— '
+  + '谱项由程序枚举 microstate 并按洪特规则排序，不要自己推，也不要把 CG 全串当成削减后的谱项。'
+en['orbit.roleHint'] += '\n★ For electron configurations / term symbols (e.g. which terms d² or p³ have, and the '
+  + 'ground term), **always call termSymbols** — terms are computed by enumerating microstates and sorted by '
+  + 'Hund\'s rules; do not derive them yourself, and do not mistake the full CG string for the reduced terms.'
+
 registerDict('orbit', { zh, en, text })

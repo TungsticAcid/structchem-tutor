@@ -19,6 +19,8 @@ import { createOrbitFacade } from '../facade.js'
 import { DEMO_SCRIPTS, demoById, demoManifest } from '../demo/scripts.js'
 import { VOCAB, validate, listActions, DISABLED_ACTIONS, DISABLED_DEMOS } from '../actions.js'
 import { assertModuleContract } from '../../../packages/module-contract/index.js'
+// ★ 谱项工具的授权要按**真实白名单解析**验，而不是只看它挂在哪个数组里
+import { resolveTools } from '../../../packages/agent-core/nodes/constraints.js'
 
 let pass = 0
 let fail = 0
@@ -436,6 +438,83 @@ console.log('【⑥ 多轨道同屏：任意轨道 / 任意数量 / 逐轨道配
     '自动旋转按**时间**推进（弧度/秒），不按帧数')
   ok(/AUTO_AXIS/.test(src) && !/setFromAxisAngle\(AXIS_Y,\s*autoRotateSpeed/.test(src),
     '自动旋转绕倾斜轴（绕竖直轴对 3p_z / s / d_z² 这些轴对称轨道是看不见的）')
+}
+
+// ---------------------------------------------------------------------------
+// ⑧ termSymbols：谱项由**程序枚举 microstate** 推出（m1q6 的修复）
+//
+// ★ 这一节不只要"答案对"：还必须守住**由程序算**这件事。判据是
+//   每条谱项都满足 (2S+1)(2L+1) = 简并度，且 Σ 简并度 = C(2(2l+1), n)。
+//   手写一张 d²/p³ 的表也能让前两条通过，但 f² / d⁵ 过不了；这里把 f² 也钉进来。
+// ---------------------------------------------------------------------------
+console.log('\n【⑧ termSymbols：谱项表由 microstate 枚举 + 最大 M_L/M_S 递推扣除】')
+{
+  const m = createModule({})
+  const TS = (p) => m.handlers.termSymbols(p)
+  const sorted = (r) => (r.labels || []).slice().sort().join(',')
+
+  const d2 = TS({ config: 'd2' })
+  ok(sorted(d2) === '1D,1G,1S,3F,3P',
+    'd² → ¹S ³P ¹D ³F ¹G（Pauli 削减后的真实项集）', sorted(d2))
+  ok(d2.ground && d2.ground.label === '3F',
+    'd² 基态 ³F（Hund：先最大 S=1，再最大 L=3）', d2.ground && d2.ground.label)
+  ok(d2.terms.length === 5 && d2.microstates === 45 && d2.checks.degeneracySum === 45,
+    'd²：5 个谱项，Σ(2S+1)(2L+1) = 45 = C(10,2)', JSON.stringify(d2.checks))
+  ok(d2.checks.allMicrostatesAccountedFor === true, 'd² 的 checks 明确标出态数已配平')
+
+  const p3 = TS({ config: 'p3' })
+  ok(sorted(p3) === '2D,2P,4S',
+    'p³ → ⁴S ²D ²P（基态 ⁴S；不是 CG 全串）', sorted(p3))
+  ok(p3.ground && p3.ground.label === '4S', 'p³ 基态 ⁴S', p3.ground && p3.ground.label)
+  // ★ p³ 的微观状态数是 C(6,3)=20（⁴S:4 + ²D:10 + ²P:6）。题面若写 8，那是笔误；
+  //   这里按定义断言 20，并把它与 Σ 简并度对上 —— 这正是"程序算"能自证的地方。
+  ok(p3.checks.microstates === 20 && p3.checks.degeneracySum === 20,
+    'p³：Σ = 20 = C(6,3)（⁴S 4 + ²D 10 + ²P 6）', JSON.stringify(p3.checks))
+
+  const p2 = TS({ config: 'p2' })
+  ok(sorted(p2) === '1D,1S,3P', 'p² → ³P ¹D ¹S', sorted(p2))
+  ok(p2.ground && p2.ground.label === '3P', 'p² 基态 ³P', p2.ground && p2.ground.label)
+  ok(p2.checks.microstates === 15 && p2.checks.degeneracySum === 15,
+    'p²：Σ = 15 = C(6,2)', JSON.stringify(p2.checks))
+
+  const f2 = TS({ config: 'f2' })
+  ok(sorted(f2) === '1D,1G,1I,1S,3F,3H,3P',
+    'f² → ³H ³F ³P ¹I ¹G ¹D ¹S（手写表最容易漏大 L 的一项）', sorted(f2))
+  ok(f2.ground && f2.ground.label === '3H', 'f² 基态 ³H', f2.ground && f2.ground.label)
+  ok(f2.checks.microstates === 91 && f2.checks.degeneracySum === 91,
+    'f²：Σ = 91 = C(14,2)', JSON.stringify(f2.checks))
+
+  // 两种入参必须等价
+  const byObj = TS({ l: 2, n: 2 })
+  ok(sorted(byObj) === sorted(d2), '{l:2,n:2} 与 "d2" 给出同一张谱项表')
+  ok(byObj.ground.label === d2.ground.label, '两种入参的基态也一致')
+
+  // 非法输入：必须给 error，而不是一个"看起来像答案"的空表
+  const bads = [
+    ['d11', 'd¹¹ 超过 d 壳层容量 10'],
+    [{ l: 1, n: 7 }, 'p⁷ 超过 p 壳层容量 6'],
+    ['x2', '未知轨道字母'],
+    [{ l: 5, n: 2 }, 'l=5 超出 s/p/d/f 支持范围'],
+    [{ l: 2, n: -1 }, '负电子数'],
+  ]
+  for (const [cfg, why] of bads) {
+    const r = TS({ config: cfg })
+    ok(!!r.error, `非法组态被拒（${why}）`, JSON.stringify(r).slice(0, 120))
+  }
+
+  // 授权：query 类，quiz/grade 按名字 deny
+  const names = Object.fromEntries(['read', 'query', 'hand', 'teach']
+    .map((c) => [c, (m.defs[c] || []).map((d) => d.function.name)]))
+  ok(names.query.includes('termSymbols'), 'termSymbols 在 orbit 的 query 类里（explain 可用）')
+  const quizNames = resolveTools('quiz', names, m.roles)
+  const gradeNames = resolveTools('grade', names, m.roles)
+  const explainNames = resolveTools('explain', names, m.roles)
+  ok(!quizNames.includes('termSymbols'),
+    'quiz 节点拿不到 termSymbols（能算 = 能自答）', quizNames.join(','))
+  ok(!gradeNames.includes('termSymbols'),
+    'grade 节点拿不到 termSymbols（判卷不能现场算答案）', gradeNames.join(','))
+  ok(explainNames.includes('termSymbols'),
+    'explain 节点拿得到 termSymbols（讲解时可核对项集）', explainNames.join(','))
 }
 
 console.log('')
