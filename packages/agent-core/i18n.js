@@ -51,6 +51,16 @@ export const zh = {
     '（你刚才一直在查看视图与排演示，但**还没有写出正文回答**。现在请直接用文字回答我的问题：'
     + '先给结论，再给关键依据。**不要再调用任何工具、也不要再排演示** —— 我需要的是文字答案。）',
   'agent.tool.skippedNote': '本轮只需文字回答，该调用被跳过（未执行）',
+  /**
+   * ★★ 2026-12-01（30 题评测：11/30 的正文被截断成 0 字）：
+   *   续写次数用尽时，不再直接放弃，而是**再要一次"只给结论"的短请求**。
+   *   真机上"想完了但一个字没写"的那几题（m1q7、m2q1、m2q4、m3q5）都属这一形态：
+   *   结论其实已经推出来了，只是被长推导挤在预算之外。
+   *   ⇒ 这条指令必须把"不要推导、不要复述、不要调工具"写死，否则它会从头再推一遍。
+   */
+  'agent.continue.conclusionOnly':
+    '（输出预算已经用尽。现在**只输出最终结论**：不超过 3 行，写清结论与关键数值（含单位）；'
+    + '**不要写推导、不要复述过程、不要调用任何工具**。如果确实没有算出结果，就用一行说明卡在哪一步。）',
 
   // ==========================================================================
   // core/feynman.js
@@ -266,7 +276,17 @@ export const zh = {
     '讲解文本 + 动作序列（每步含 speech 旁白）。'
     + '★ 步数按问题复杂度给：单纯的「是什么 / 有哪些」类问题 2–4 步足够；'
     + '需要建立多个新概念、或要学生自己看见「矛盾」时再用 4–8 步，不要把简单问题排满。',
-  'agent.node.explain.forbid0': '★ 一切数值必须来自 queryCrystal 或知识条目，禁止口算',
+  /**
+   * ★★ 2026-12-01（30 题评测）：原句是"一切数值必须来自 queryCrystal 或知识条目，禁止口算"。
+   *   这句话本身对（防幻觉），但**只说了禁止、没给出路**：m1q3 / m3q7 的思考原话
+   *   「工具没有一维势箱计算能力」「数值必须来自工具但工具算不了 λ = h/√(mkT)」，
+   *   整轮预算都耗在"到底能不能口算"的自我辩论上，正文 0 字。
+   *   ⇒ 现在有了通用 calc/solve，规则改成"**能用就用**；没有对应工具时明确说明是近似
+   *     估算并给出算式" —— 把死锁拆掉，同时不允许它回到"凭记忆报数"。
+   */
+  'agent.node.explain.forbid0':
+    '★ 数值**优先用 calc / solve 或模块工具算**，不要凭记忆报数；'
+    + '确实没有对应工具时，明确说明这是近似估算并写出算式（不要卡在"能不能口算"上，更不要因此不回答）',
   'agent.node.explain.forbid1': '引用知识条目时不得改写其中的数值',
   'agent.node.explain.forbid2': '超纲内容须明确说明「不在本课程知识库范围内」',
   'agent.node.explain.fallback':
@@ -483,10 +503,61 @@ export const zh = {
     + '例如 {action:"setView", params:{direction:"front"}, speech:"换成正视再看一次"}。'
     + '★ 只写"换个视角"这种意图不够 —— 必须给出 action 与 params（实测：模型只给了 op 与 index，'
     + '被校验拒掉，学生的整改请求白说）。',
+  /**
+   * ★★ 2026-12-01（30 题评测）：新增通用计算工具。此前提示词只有"禁止口算"，
+   *   没有给出路 —— m1q3/m3q7 的思考原话就是"工具没有计算能力"，然后预算耗尽。
+   *   描述里必须写清**支持什么**（函数、常数、角度制）+ **什么时候该用**，
+   *   否则模型会以为又是个只读查询工具。
+   */
+  'agent.tool.calc.desc':
+    '通用计算器：对一个数学表达式做**安全求值**（不执行任意代码）。'
+    + '支持 + - * / ^、括号，以及函数 sqrt/abs/exp/log(自然对数)/ln/log10/sin/cos/tan/'
+    + 'asin/acos/atan/sinh/cosh/tanh/floor/ceil/round —— **角度用弧度**（sin(pi/2)=1）。'
+    + '内置常数：pi、e、h、hbar、me、mn、k、NA、c、qe、eV、a0、R（SI，CODATA）。'
+    + '★ 一切需要代入数值的计算（势箱能级、德布罗意波长、Bragg、反应热…）都先调它，不要口算；'
+    + '写表达式时乘号不能省略（写 2*pi，不要写 2pi）。'
+    + '★ 返回 value 是纯数值；unit 只是把你传入的单位原样带回来，不影响计算。',
+  'agent.tool.calc.expr':
+    '要计算的表达式，例："sqrt(2)"、"2+3*4"、"h/sqrt(mn*k*373)"、"1.24e3/2"。'
+    + '只允许数字、+ - * / ^、括号、逗号、白名单函数与常数名',
+  'agent.tool.calc.unit': '可选：这次计算的单位（如 "m"、"eV"、"pm"），只原样回显，便于写进正文',
+  'agent.tool.solve.desc':
+    '求**实对称矩阵**的本征值与本征向量 —— 久期行列式/Hückel 题用它，不要自己解行列式。'
+    + '传入二维数组（2×2 / 3×3 最常用，最多 8×8）。返回值按**从低到高**排序，'
+    + 'vectors 与 values 一一对应（每个本征向量一行，整体符号任意）。'
+    + '★ 把 H 矩阵写成数值形式再传（α、β 请先用 calc 换成数字），例：[[-1,1],[1,-1]]。',
+  'agent.tool.solve.matrix': '实对称方阵，例：[[-7.2,-1],[-1,-10.4]]（2×2）或 [[0,1,0],[1,0,1],[0,1,0]]（3×3）',
+  'agent.tool.calc.note': 'value 是纯数值；写正文时请带上单位（unit 就是你传入的那个）。',
+  'agent.tool.solve.order':
+    'values 已按从低到高排序；vectors 与 values 一一对应（每个本征向量一行；整体符号 ± 是同一个向量）。',
   'agent.tool.noModule': '当前没有激活任何模块（请先让用户选定要讲解的对象）',
   'agent.tool.loadKnowledge.notFound': '未找到知识条目：{id}（可用条目见系统提示中的清单）',
   'agent.tool.loadSkill.notFound': '未找到技能：{name}（可用技能见系统提示中的清单）',
   'agent.tool.applySceneActions.hint': '提示：用户点「下一步」后才会有下一步动作，中途可以「停止」。',
+  /**
+   * calc / solve 的错误文案。
+   * ★ 它们会作为 tool 结果回灌进模型上下文：措辞要**告诉模型下一步怎么改**
+   *   （"乘号不能省""矩阵必须对称"），否则模型只会原样重试一次、再失败一次。
+   */
+  'agent.calc.err.empty': '表达式为空',
+  'agent.calc.err.tooLong': '表达式过长（最多 {max} 个字符）',
+  'agent.calc.err.char': '表达式里有不认识的字符：{char}（只允许数字、+ - * / ^ ( )、函数名与常数名）',
+  'agent.calc.err.number': '不是合法数字：{text}',
+  'agent.calc.err.unknownName': '未知的名字：{name}（可用函数：{funcs}；可用常数：{consts}）',
+  'agent.calc.err.syntax':
+    '表达式语法错误（第 {pos} 个记号处）：检查括号是否配对、乘号是否省略（2*pi 不能写成 2pi）',
+  'agent.calc.err.divZero': '除数为零（1/0 这类表达式没有有限结果）',
+  'agent.calc.err.notFinite': '结果不是有限实数（如 sqrt(-1)、log(0)、exp(1000)）',
+  'agent.calc.err.arity': '函数 {name} 需要 {n} 个参数，收到 {got} 个',
+  'agent.calc.err.depth': '表达式嵌套过深（括号或函数调用超过 32 层）',
+  'agent.calc.err.unknown': '计算出错：{msg}',
+  'agent.calc.err.matrixNotArray': 'matrix 必须是二维数组（如 [[2,1],[1,2]]）',
+  'agent.calc.err.matrixNotSquare': 'matrix 必须是方阵（每一行的长度都等于行数）',
+  'agent.calc.err.matrixSize': 'matrix 的阶数需在 2..{max} 之间',
+  'agent.calc.err.matrixNotNumber': 'matrix 第 {i} 行第 {j} 列不是有限数字',
+  'agent.calc.err.matrixNotSymmetric':
+    'matrix 不是实对称矩阵（第 {i} 行第 {j} 列与对称位置不相等）——久期行列式的 H 一定对称，请检查录入',
+  'agent.calc.err.eigen': '本征值求解失败：{msg}',
   'agent.tool.declareIntent.unsupported': '当前不支持意图声明（未接入路由）',
   'agent.tool.listDemos.note':
     '这些是**预置演示**（零 token：内容事先编排好，播放不花额度）。'
@@ -558,6 +629,10 @@ export const en = {
     + 'answer yet**. Answer my question in words now: give the conclusion first, then the key '
     + 'evidence. **Do not call any more tools and do not queue more demos** — I need a written answer.)',
   'agent.tool.skippedNote': 'Only a written answer was needed this round, so this call was skipped (not executed)',
+  'agent.continue.conclusionOnly':
+    '(The output budget is exhausted. Now output **only the final conclusion**: at most 3 lines with '
+    + 'the result and the key numbers (with units). **Do not derive, do not restate the process, and do '
+    + 'not call any tool.** If you truly have no result, say in one line where you got stuck.)',
 
   // ==========================================================================
   // core/feynman.js
@@ -738,7 +813,10 @@ export const en = {
   'agent.node.explain.output': 'explanatory text + an action sequence (each step with a speech narration). '
     + '★ Size the sequence to the question: a plain what/which question needs 2–4 steps; use 4–8 only when '
     + 'several new concepts must be built or the student must see a contradiction. Do not fill simple questions.',
-  'agent.node.explain.forbid0': '★ Every number must come from queryCrystal or from a knowledge entry; never work it out in your head',
+  'agent.node.explain.forbid0':
+    '★ Compute numbers **with calc / solve or a module tool**; never report them from memory. '
+    + 'If no suitable tool exists, say explicitly that it is an approximate estimate and show the '
+    + 'formula (do not stall on "may I compute this by hand", and never leave the question unanswered because of it)',
   'agent.node.explain.forbid1': 'When quoting a knowledge entry, do not alter the numbers in it',
   'agent.node.explain.forbid2': 'For content beyond the course, state explicitly that it is outside the knowledge base of this course',
   'agent.node.explain.fallback':
@@ -942,10 +1020,53 @@ export const en = {
     + 'applySceneActions, e.g. {action:"setView", params:{direction:"front"}, speech:"look at it face on"}. '
     + '★ "change the angle" is not enough — give the action and params (measured: the model passed only '
     + 'op and index, the validator rejected it, and the student\'s revision request was lost).',
+  'agent.tool.calc.desc':
+    'General-purpose calculator: evaluates a mathematical expression **safely** (never runs arbitrary code). '
+    + 'Supports + - * / ^, parentheses, and the functions sqrt/abs/exp/log (natural)/ln/log10/sin/cos/tan/'
+    + 'asin/acos/atan/sinh/cosh/tanh/floor/ceil/round — **angles are in radians** (sin(pi/2)=1). '
+    + 'Built-in constants: pi, e, h, hbar, me, mn, k, NA, c, qe, eV, a0, R (SI, CODATA). '
+    + '★ For any calculation that needs numbers (particle-in-a-box levels, de Broglie wavelength, Bragg, '
+    + 'reaction energies…) call this instead of doing arithmetic in your head. The multiplication sign '
+    + 'cannot be omitted (write 2*pi, not 2pi). '
+    + '★ The returned value is a plain number; unit is only echoed back as you passed it.',
+  'agent.tool.calc.expr':
+    'expression to evaluate, e.g. "sqrt(2)", "2+3*4", "h/sqrt(mn*k*373)", "1.24e3/2". '
+    + 'Only numbers, + - * / ^, parentheses, commas, whitelisted function and constant names are allowed',
+  'agent.tool.calc.unit': 'optional: the unit of this calculation (such as "m", "eV", "pm"); it is only echoed back for your reply',
+  'agent.tool.solve.desc':
+    'Eigenvalues and eigenvectors of a **real symmetric matrix** — use it for secular determinants / '
+    + 'Hückel problems instead of expanding the determinant yourself. Pass a 2-D array (2×2 / 3×3 most '
+    + 'common, up to 8×8). The values come back **sorted ascending**, and vectors correspond to values '
+    + 'one-to-one (one eigenvector per row; the overall sign is arbitrary). '
+    + '★ Convert the H matrix to numbers before passing it (turn α and β into numbers with calc first), '
+    + 'e.g. [[-1,1],[1,-1]].',
+  'agent.tool.solve.matrix': 'real symmetric square matrix, e.g. [[-7.2,-1],[-1,-10.4]] (2×2) or [[0,1,0],[1,0,1],[0,1,0]] (3×3)',
+  'agent.tool.calc.note': 'value is a plain number; include the unit in your reply (unit is the one you passed in).',
+  'agent.tool.solve.order':
+    'values are sorted ascending; vectors correspond to values one-to-one (one eigenvector per row; an overall ± sign gives the same eigenvector).',
   'agent.tool.noModule': 'No module is active (first let the user choose what to talk about)',
   'agent.tool.loadKnowledge.notFound': 'Knowledge entry not found: {id} (see the index in the system prompt for available entries)',
   'agent.tool.loadSkill.notFound': 'Skill not found: {name} (see the index in the system prompt for available skills)',
   'agent.tool.applySceneActions.hint': 'Note: the next action runs only after the user clicks "Next step"; they can click "Stop" at any time.',
+  'agent.calc.err.empty': 'The expression is empty',
+  'agent.calc.err.tooLong': 'The expression is too long (at most {max} characters)',
+  'agent.calc.err.char': 'Unknown character in the expression: {char} (only numbers, + - * / ^ ( ), function names and constant names are allowed)',
+  'agent.calc.err.number': 'Not a valid number: {text}',
+  'agent.calc.err.unknownName': 'Unknown name: {name} (available functions: {funcs}; available constants: {consts})',
+  'agent.calc.err.syntax':
+    'Syntax error in the expression (at token {pos}): check that the parentheses match and that no multiplication sign was omitted (2*pi cannot be written 2pi)',
+  'agent.calc.err.divZero': 'Division by zero (an expression such as 1/0 has no finite result)',
+  'agent.calc.err.notFinite': 'The result is not a finite real number (e.g. sqrt(-1), log(0), exp(1000))',
+  'agent.calc.err.arity': 'Function {name} takes {n} argument(s) but got {got}',
+  'agent.calc.err.depth': 'The expression is nested too deeply (more than 32 levels of parentheses or function calls)',
+  'agent.calc.err.unknown': 'Calculation failed: {msg}',
+  'agent.calc.err.matrixNotArray': 'matrix must be a 2-D array (e.g. [[2,1],[1,2]])',
+  'agent.calc.err.matrixNotSquare': 'matrix must be square (every row must be as long as the number of rows)',
+  'agent.calc.err.matrixSize': 'matrix order must be between 2 and {max}',
+  'agent.calc.err.matrixNotNumber': 'matrix element at row {i}, column {j} is not a finite number',
+  'agent.calc.err.matrixNotSymmetric':
+    'matrix is not real symmetric (row {i}, column {j} differs from its mirror position) — the H of a secular determinant is always symmetric, please check the input',
+  'agent.calc.err.eigen': 'Eigenvalue solver failed: {msg}',
   'agent.tool.declareIntent.unsupported': 'Intent declaration is not supported here (no router connected)',
   'agent.tool.listDemos.note':
     'These are the **built-in demonstrations** (zero tokens: the content is pre-authored, so '

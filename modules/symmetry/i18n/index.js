@@ -622,6 +622,69 @@ Object.assign(MESSAGES.zh, {
   'symmetry.tool.err.noModelView':
     '出题引擎未提供 toModelView —— 出于防泄题，宁可不返回题目。',
 })
+/**
+ * ★★ 2026-12-01：特征标表三件套（getCharacterTable / reduceRep / selectionRule）。
+ *   这批文案会原样进**模型上下文**（工具描述、参数说明、回执 note），
+ *   所以措辞要能直接指导它下一步怎么用（"与题给 species 取交集"这类）。
+ */
+Object.assign(MESSAGES.zh, {
+  'symmetry.tool.getCharacterTable.desc':
+    '取一个点群的**特征标表**（44 个群，标准群论数据，本地真表）。返回群阶、共轭类（含类大小）、'
+    + '每个不可约表示的特征标与基函数，以及 x/y/z 与二次型各属于哪个不可约表示；'
+    + '同时给一段竖排的紧凑文本。'
+    + '★ 「BF₃ 最大几重简并」「CH₄ 的 4 个 σ 键张成什么」「C₂v 里 d_xy 是哪个 species」这类问题'
+    + '都用它，**不要背表**——背错看不出来。',
+  'symmetry.tool.getCharacterTable.p.group':
+    '点群符号，如 C2v / D3h / Td / Oh（也可写 c2v、D₃h；不限大小写）',
+  'symmetry.tool.reduceRep.desc':
+    '把一个可约表示**约化**为不可约表示的直和：n_i = (1/h)·Σ_C g_C·χ(C)·χ_i(C)。'
+    + 'characters 按 getCharacterTable 返回的 classes 顺序给出（如 C₃v 的 {4,1,0} 对应 E、2C₃、3σ_v）。'
+    + '返回每个不可约表示的重数 n（含 0）、是否合法（valid）与总维数。'
+    + '★ 类大小 g_C 由程序从类名读出，不需要你自己乘。',
+  'symmetry.tool.reduceRep.p.group': '点群符号，如 C3v / D3h / Td',
+  'symmetry.tool.reduceRep.p.characters':
+    '可约表示在各共轭类上的特征标（顺序与 getCharacterTable 的 classes 一致），例：[4,1,0]',
+  'symmetry.tool.selectionRule.desc':
+    '判断哪些不可约表示**红外活性 / 拉曼活性**，并说明互斥规则是否适用。'
+    + '判据：红外 ⇔ 线性基含 x/y/z（Rx/Ry/Rz 是旋转，不算）；拉曼 ⇔ 二次型基非空；'
+    + '互斥规则**只在有对称中心 i 的群**里成立。'
+    + '★ 返回的是该群**全部**活性不可约表示；若题目给了振动 species，请与它取交集再作答'
+    + '（例：BF₃ 的 6 个模式只有 A₁′ + 2E′ + A₂″）。',
+  'symmetry.tool.selectionRule.p.group': '点群符号，如 D3h / C2v / Oh',
+  'symmetry.tool.selectionRule.p.mode': "ir = 红外活性；raman = 拉曼活性",
+  'symmetry.chart.head': '{group}｜群阶 h = {order}｜不可约表示 {n} 个｜含对称中心 i：{center}',
+  'symmetry.chart.center.yes': '是',
+  'symmetry.chart.center.no': '否',
+  'symmetry.chart.classLine': '共轭类：{classes}',
+  'symmetry.chart.note.table':
+    '特征标、类大小与基函数均取自本地标准表；引用时原样使用，不要改数值。'
+    + 'species 的判据就是「在该群的每个类上取什么特征标」。',
+  'symmetry.chart.note.reduce':
+    '约化完成（h = {order}）：n_i 即第 i 个不可约表示出现的次数；'
+    + '可用 Σ n_i·d_i = 可约表示的维数（χ(E)）自检。',
+  'symmetry.chart.note.invalid':
+    'valid=false：这组特征标不是该群的合法表示（长度对但数值对不上，或顺序与 classes 不一致）。'
+    + '请先核对 characters 的顺序与数值，不要直接引用这个结果。',
+  'symmetry.chart.note.ir':
+    '红外活性的判据是「线性基含 x、y、z 之一」（电偶极算符的三个分量）。'
+    + '本列表是该群**全部**红外活性不可约表示；题目若给了振动 species，请与它取交集。',
+  'symmetry.chart.note.raman':
+    '拉曼活性的判据是「二次型基非空」（极化率张量的分量：x²、y²、z²、xy、xz、yz 及其组合）。'
+    + '本列表是该群**全部**拉曼活性不可约表示；题目若给了振动 species，请与它取交集。',
+  'symmetry.chart.note.mutualYes':
+    '本群**有对称中心 i**，互斥规则适用：g 振动只拉曼活性、u 振动只红外活性，两套活性不重叠。',
+  'symmetry.chart.note.mutualNo':
+    '本群**没有对称中心 i**，互斥规则不适用：同一个不可约表示可以同时红外与拉曼活性'
+    + '（如 D₃h 的 E′、T_d 的 T₂）——所以不能说"有重叠就是规则失效"。',
+  'symmetry.chart.err.noGroup': 'group 必填（点群符号，如 C2v / D3h / Td）',
+  'symmetry.chart.err.unknownGroup': '没有这个点群：{group}（可用：{available}）',
+  'symmetry.chart.err.infinite': '{group} 是连续群（无限阶），不能做有限维可约表示的约化',
+  'symmetry.chart.err.badLength':
+    'characters 的个数（{got}）与类的个数（{expected}）不一致。该群的类顺序是：{classes}',
+  'symmetry.chart.err.badCharacters': 'characters 的第 {index} 个元素不是有限数字',
+  'symmetry.chart.err.badMode': 'mode 只能是 ir 或 raman，收到：{got}',
+  'symmetry.chart.err.unknown': '特征标表查询失败：{msg}',
+})
 Object.assign(MESSAGES.en, {
   'sym.err.bool': '{name} needs {field} (true or false)',
   'sym.err.unknownExample': 'Unknown example id: {id} (available: {list} …)',
@@ -662,6 +725,74 @@ Object.assign(MESSAGES.en, {
   'symmetry.tool.err.noMastery': 'no mastery model is wired in',
   'symmetry.tool.err.noModelView':
     'the question engine does not provide toModelView — refusing to return the question, to avoid leaking the answer',
+})
+Object.assign(MESSAGES.en, {
+  'symmetry.tool.getCharacterTable.desc':
+    'Character table of a point group (44 groups, standard group theory, real local tables). Returns the '
+    + 'group order, conjugacy classes (with class sizes), the characters and basis functions of every '
+    + 'irreducible representation, which irrep x/y/z and each quadratic form belong to, plus a compact '
+    + 'column-aligned text table. '
+    + '★ Use it for questions such as "what is the maximum degeneracy in BF₃", "what do the four CH₄ σ '
+    + 'bonds span", "which C₂v species is d_xy" — **never recite tables from memory**; a misremembered '
+    + 'table is undetectable.',
+  'symmetry.tool.getCharacterTable.p.group':
+    'point-group symbol, e.g. C2v / D3h / Td / Oh (c2v or D₃h are fine too; case-insensitive)',
+  'symmetry.tool.reduceRep.desc':
+    'Reduce a reducible representation into a direct sum of irreps: '
+    + 'n_i = (1/h)·Σ_C g_C·χ(C)·χ_i(C). Give characters in the order of the classes returned by '
+    + 'getCharacterTable (e.g. for C₃v {4,1,0} means E, 2C₃, 3σ_v). Returns the multiplicity n of each '
+    + 'irrep (zeros included), whether it is valid, and the total dimension. '
+    + '★ The class sizes g_C are read from the class labels by the program; you do not multiply them yourself.',
+  'symmetry.tool.reduceRep.p.group': 'point-group symbol, e.g. C3v / D3h / Td',
+  'symmetry.tool.reduceRep.p.characters':
+    'characters of the reducible representation on each conjugacy class (same order as classes from getCharacterTable), e.g. [4,1,0]',
+  'symmetry.tool.selectionRule.desc':
+    'Decide which irreps are **IR active / Raman active** and whether the mutual-exclusion rule applies. '
+    + 'Criteria: IR ⇔ the linear basis contains x, y or z (Rx/Ry/Rz are rotations, not the dipole); '
+    + 'Raman ⇔ the quadratic basis is non-empty; the mutual-exclusion rule holds **only in groups with '
+    + 'an inversion centre i**. '
+    + '★ The result lists **all** active irreps of the group; if the question gives the vibrational '
+    + 'species, intersect with it before answering (e.g. the six BF₃ modes are only A₁′ + 2E′ + A₂″).',
+  'symmetry.tool.selectionRule.p.group': 'point-group symbol, e.g. D3h / C2v / Oh',
+  'symmetry.tool.selectionRule.p.mode': 'ir = infrared activity; raman = Raman activity',
+  'symmetry.chart.head': '{group} | order h = {order} | {n} irreps | inversion centre i: {center}',
+  'symmetry.chart.center.yes': 'yes',
+  'symmetry.chart.center.no': 'no',
+  'symmetry.chart.classLine': 'Conjugacy classes: {classes}',
+  'symmetry.chart.note.table':
+    'Characters, class sizes and basis functions come from the local standard tables; quote them as-is '
+    + 'and do not change the numbers. The species criterion is exactly "which character the function '
+    + 'takes in each class".',
+  'symmetry.chart.note.reduce':
+    'Reduction done (h = {order}): n_i is how many times irrep i occurs; self-check with '
+    + 'Σ n_i·d_i = dimension of the reducible representation (χ(E)).',
+  'symmetry.chart.note.invalid':
+    'valid=false: these characters are not a valid representation of this group (right length but wrong '
+    + 'numbers, or the order does not match classes). Check the order and values of characters before '
+    + 'quoting this result.',
+  'symmetry.chart.note.ir':
+    'The IR criterion is "the linear basis contains one of x, y, z" (the three components of the '
+    + 'electric-dipole operator). This list holds **all** IR-active irreps of the group; if the question '
+    + 'gives the vibrational species, intersect with it.',
+  'symmetry.chart.note.raman':
+    'The Raman criterion is "the quadratic basis is non-empty" (components of the polarizability tensor: '
+    + 'x², y², z², xy, xz, yz and their combinations). This list holds **all** Raman-active irreps of the '
+    + 'group; if the question gives the vibrational species, intersect with it.',
+  'symmetry.chart.note.mutualYes':
+    'This group **has an inversion centre i**, so the mutual-exclusion rule applies: g vibrations are '
+    + 'Raman active only and u vibrations are IR active only; the two sets do not overlap.',
+  'symmetry.chart.note.mutualNo':
+    'This group **has no inversion centre i**, so the mutual-exclusion rule does not apply: the same '
+    + 'irrep can be both IR and Raman active (e.g. E′ in D₃h, T₂ in T_d) — an overlap is therefore not a '
+    + 'sign that the rule failed.',
+  'symmetry.chart.err.noGroup': 'group is required (point-group symbol, e.g. C2v / D3h / Td)',
+  'symmetry.chart.err.unknownGroup': 'No such point group: {group} (available: {available})',
+  'symmetry.chart.err.infinite': '{group} is a continuous group (infinite order); finite-dimensional reducible representations cannot be reduced',
+  'symmetry.chart.err.badLength':
+    'characters has {got} entries but the group has {expected} classes. The class order of this group is: {classes}',
+  'symmetry.chart.err.badCharacters': 'element {index} of characters is not a finite number',
+  'symmetry.chart.err.badMode': 'mode must be ir or raman; got: {got}',
+  'symmetry.chart.err.unknown': 'Character-table lookup failed: {msg}',
 })
 
 registerDict('symmetry', { zh: MESSAGES.zh, en: MESSAGES.en, text })

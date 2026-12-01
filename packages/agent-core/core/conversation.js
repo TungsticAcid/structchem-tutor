@@ -18,7 +18,9 @@
  *      tool_calls 与 tool 消息不配对，下一次请求会被服务端判为消息格式非法。
  *   5. **`finish_reason === 'length'` 要显式续写**：不处理会有两种静默故障——正文
  *      写了一半就没了；更糟的是推理模型把预算全烧在思考阶段，正文一个字都没写，
- *      界面只出现一个空白气泡，而错误信息一条都没有。续写要有次数上限。
+ *      界面只出现一个空白气泡，而错误信息一条都没有。续写要有次数上限；
+ *      **用尽之后还要再要一轮"只给最终结论"的短请求**（3 行以内、不推导、不调工具），
+ *      仍失败才如实提示放弃（见第 ⑥ 步）。
  *   6. **思考内容可能不走流式**：有些服务只在最终 payload 里给 reasoning_content，
  *      那样面板上的"思考"永远是空的，故按差额补发一次。
  *
@@ -44,9 +46,15 @@ import { buildMessages, resolveBudget } from './context-budget.js'
 export const DEFAULT_MAX_ROUNDS = 6
 /**
  * 被长度上限截断时允许「接着写」的次数。
- * 给 2 次足够补完一段长推导，又不至于把一轮对话拖成没完没了的续写。
+ *
+ * ★★ 2026-12-01（30 题评测：11/30 的正文被截断成 0 字）：
+ *   真机上"想完了却一个字没写"的题（m1q7、m2q1、m2q4、m3q5…）都不是模型不会，
+ *   而是**带思考的模型 + 长推导**把预算吃光：一次 3072 tokens 的输出上限里，
+ *   思考占掉绝大部分。2 次续写对这类题明显不够，提到 **4 次**。
+ *   ★ 它仍然是有上限的：4 次之后还有一道"只给结论"的收尾（见 truncated 分支），
+ *     所以不会出现"无限续写"。
  */
-export const DEFAULT_MAX_CONTINUES = 2
+export const DEFAULT_MAX_CONTINUES = 4
 /**
  * 轮数用尽而整轮**一个字正文都没写**时，是否允许再要一轮"只写正文"的收尾。
  *
@@ -203,6 +211,14 @@ export function createConversation(opts = {}) {
     const executedTools = []
     let rounds = 0
     let continues = 0                    // 因长度截断而「接着写」的次数（有上限）
+    /**
+     * ★★ 2026-12-01：续写次数用尽后，是否已经试过那一轮「只给最终结论」的短请求。
+     *   ★ 它同时决定**还要不要**走下面"轮数用尽补要正文"的常规收尾：两种收尾都是
+     *     "再要一句文字"，连着做只会白烧一次调用，而不会多出信息。
+     */
+    let conclusionTried = false
+    /** 那一轮短请求是否真的拿到了正文（拿到了就不再提示"已停止续写"） */
+    let conclusionAnswered = false
     /**
      * 整轮是否已经写过正文（任何一个回合都算）。
      * ★ 判据是"**整轮**"而不是"最后一轮"：中间回合写过讲解、最后那个回合只调了工具，
@@ -406,6 +422,63 @@ export function createConversation(opts = {}) {
             })
             continue
           }
+          /**
+           * ★★ 2026-12-01（30 题评测：11/30 的正文被截断成 0 字）：
+           *   **续写次数用尽 ≠ 直接放弃**。实测那批题的思考里往往已经推出了正确结论
+           *   （m1q7 的 −10.69/−6.91 eV、m2q1 的 D₅h、m2q4 的 A₂…），只是结论落在
+           *   被截断的那一段。再给一轮**只写结论**的短请求，成功率远高于"接着写" ——
+           *   因为这一轮不要求它继续推导，只要把已经算出来的东西抄出来（3 行以内）。
+           *
+           * ★ 只做**一次**：短请求本身也可能又被思考吃掉预算，所以它失败就如实放弃，
+           *   不再无限重试（下面仍会发 truncated_giveup，面板如实提示）。
+           * ★ 指令里写死"不要调用工具"：这一轮的目的是要一句正文，不是继续干活；
+           *   万一模型还是调了，按"跳过"处理并补齐 tool 消息（否则历史不配对）。
+           */
+          if (!conclusionTried) {
+            conclusionTried = true
+            H.onNotice({ kind: 'conclusion_round' })
+            history.push({
+              role: 'user',
+              origin: 'continuation',
+              content: t('agent.continue.conclusionOnly'),
+            })
+            rounds++
+            const { out: finalOut, streamedReasoning: finalStreamed } = await askOnce(assemble(history))
+            if (!aborted) {
+              lastFinishReason = finalOut.finishReason
+              lastUsage = finalOut.usage
+              const finalReasoning = finalStreamed || finalOut.reasoning || ''
+              const finalMsg = { role: 'assistant', content: finalOut.content || '', reasoning: finalReasoning }
+              if (finalOut.toolCalls.length) {
+                finalMsg.tool_calls = finalOut.toolCalls.map((call) => ({
+                  id: call.id, type: 'function',
+                  function: { name: call.function.name, arguments: call.function.arguments },
+                }))
+                history.push(finalMsg)
+                for (const call of finalOut.toolCalls) {
+                  history.push({
+                    role: 'tool', tool_call_id: call.id,
+                    content: JSON.stringify({ skipped: true, note: t('agent.tool.skippedNote') }),
+                  })
+                }
+              } else {
+                history.push(finalMsg)
+              }
+              if (finalOut.content && finalOut.content.trim()) {
+                wroteText = true
+                turnText += (turnText ? '\n' : '') + finalOut.content
+                conclusionAnswered = true
+              }
+              if (finalOut.content || finalReasoning) {
+                H.onMessage({ role: 'assistant', content: finalOut.content || '', reasoning: finalReasoning })
+              }
+              // 只有"只给结论"仍然失败（又被截断 / 仍然一个字没写）才如实放弃
+              if (!conclusionAnswered || finalOut.finishReason === 'length') {
+                H.onNotice({ kind: 'truncated_giveup', continues })
+              }
+            }
+            break
+          }
           H.onNotice({ kind: 'truncated_giveup', continues })
           break
         }
@@ -438,7 +511,12 @@ export function createConversation(opts = {}) {
        *   但都不是回答。多花一轮换一句真正的结论，比让学生盯着"现在开始演示。"划算。
        */
       const exhausted = rounds >= maxRounds && lastRoundHadTools
-      if (!aborted && executedTools.length && (!wroteText || exhausted)) {
+      /**
+       * ★ `!conclusionTried`：上面那道"只给结论"的短请求已经是一次收尾了。
+       *   它失败之后再补一轮通用收尾，只是同一件事换个说法再问一遍（白烧一次调用），
+       *   故只要试过就跳过。
+       */
+      if (!aborted && !conclusionTried && executedTools.length && (!wroteText || exhausted)) {
         H.onNotice({ kind: 'no_text_final_round' })
         history.push({ role: 'user', origin: 'continuation', content: t('agent.continue.finalAnswer') })
         rounds++

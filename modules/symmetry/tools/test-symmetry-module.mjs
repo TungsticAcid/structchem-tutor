@@ -18,6 +18,8 @@ import { assertModuleContract, REQUIRED_METHODS } from '../../../packages/module
 import { EXAMPLES } from '../data/examples-index.js'
 // 动画轴守卫要用它：点群识别 + 源码棘轮读文件
 import { identifyPointGroup } from '../engine/pointGroup.js'
+// ★ 白名单解析（"quiz/explain 两个节点都能用"这条要求要按**真实解析**验，而不是只看 query 类）
+import { resolveTools } from '../../../packages/agent-core/nodes/constraints.js'
 import { readFileSync } from 'node:fs'
 
 let pass = 0
@@ -117,6 +119,103 @@ console.log('\n【⑤ 工具定义与执行同源】')
   check('分子示例的 kind 标为 molecule', r.kind === 'molecule', String(r.kind))
   check('非法 id 时工具报错而非抛异常',
     !!(await mod.handlers.queryPointGroup({ id: '没有这个' })).error)
+}
+
+console.log('\n【⑤-b 特征标表三件套（数据在仓库里，模型不该再背表）】')
+/**
+ * ★★ 2026-12-01（30 题评测）：模块二 #4/#5/#8/#9/#10 五题此前全靠模型背特征标表
+ *   —— 本次背对了，但回答里自己写着"特征标表数值不在知识库正文里"，不可依赖。
+ *   这一节守的是**教材结论**，不是"函数能跑"：
+ *     · T_d 表能取到，x/y/z 基属于 T₂；
+ *     · CH₄ 的 4 个 σ 键（特征标 4,1,0,0,2）约化为 A₁ + T₂；
+ *     · C₃v 的 {4,1,0} 约化为 A₁+A₂+E（与 m2q9 同一组数）；
+ *     · BF₃ 的 IR/Raman 活性与教材一致，且 D₃h 无 i ⇒ 互斥规则不适用。
+ */
+{
+  const td = mod.handlers.getCharacterTable({ group: 'Td' })
+  check('getCharacterTable 能取到 T_d 表（群阶 24）',
+    td.group === 'Td' && td.order === 24, JSON.stringify({ group: td.group, order: td.order }))
+  check('T_d 有 5 个不可约表示（A₁/A₂/E/T₁/T₂）', td.irreps.length === 5, String(td.irreps.length))
+  check('★ T_d 的 x、y、z 基都属于 T₂（中心原子 p 轨道与 T₂ SALC 匹配）',
+    td.coordinates.x === 'T2' && td.coordinates.y === 'T2' && td.coordinates.z === 'T2',
+    JSON.stringify(td.coordinates))
+  check('T_d 无对称中心 i（互斥规则不适用）', td.hasInversionCenter === false)
+  check('紧凑文本含群符号与类名（给模型读的那一段）',
+    /Td/.test(td.compact) && /8C3/.test(td.compact) && /σd/.test(td.compact))
+  check('群符号归一：t_d / D₃h 都能查到',
+    mod.handlers.getCharacterTable({ group: 't_d' }).group === 'Td'
+    && mod.handlers.getCharacterTable({ group: 'D₃h' }).group === 'D3h')
+
+  // ---- CH₄ 的 4 个 σ 键：T_d 下 (E,8C3,3C2,6S4,6σd) = (4,1,0,0,2) ----
+  const ch4 = mod.handlers.reduceRep({ group: 'Td', characters: [4, 1, 0, 0, 2] })
+  check('★ CH₄ 的 4 个 σ 键约化为 A₁ + T₂（教材结论）',
+    ch4.valid === true && ch4.decomposition.map((x) => x.label).sort().join('+') === 'A1+T2',
+    JSON.stringify(ch4.decomposition))
+  check('约化自检：totalDim = 4 = χ(E)', ch4.totalDim === 4, String(ch4.totalDim))
+
+  // ---- C₃v 的 {4,1,0}：A₁ + A₂ + E（评测 m2q9 的同一组数）----
+  const c3v = mod.handlers.reduceRep({ group: 'C3v', characters: [4, 1, 0] })
+  check('★ C₃v {4,1,0} 约化为 A₁ + A₂ + E',
+    c3v.decomposition.map((x) => `${x.label}:${x.n}`).sort().join(',') === 'A1:1,A2:1,E:1',
+    JSON.stringify(c3v.decomposition))
+
+  // ---- BF₃（D₃h）的 6 个简正振动：A₁′ + 2E′ + A₂″ ----
+  const ir = mod.handlers.selectionRule({ group: 'D3h', mode: 'ir' })
+  const ram = mod.handlers.selectionRule({ group: 'D3h', mode: 'raman' })
+  const bf3Modes = new Set(["A1'", "E'", "A2''"])
+  const irHit = ir.active.map((x) => x.label).filter((l) => bf3Modes.has(l))
+  const ramHit = ram.active.map((x) => x.label).filter((l) => bf3Modes.has(l))
+  check('★ BF₃ 的 IR 活性（与题给 species 取交集）= A₂″ + 2E′',
+    irHit.length === 2 && irHit.includes("A2''") && irHit.includes("E'")
+    && !irHit.includes("A1'"), irHit.join(','))
+  check('★ BF₃ 的 Raman 活性（与题给 species 取交集）= A₁′ + 2E′',
+    ramHit.length === 2 && ramHit.includes("A1'") && ramHit.includes("E'")
+    && !ramHit.includes("A2''"), ramHit.join(','))
+  check('★ D₃h 无对称中心 i ⇒ 互斥规则不适用（E′ 同时红外与拉曼）',
+    ir.mutualExclusionApplies === false && ir.hasInversionCenter === false
+    && /没有对称中心/.test(ir.exclusionNote),
+    ir.exclusionNote)
+  check('D₃h 的 E″ 在群层面是拉曼活性（带 xz/yz 二次型），只是不在 BF₃ 的 6 个模式里',
+    ram.active.some((x) => x.label === 'E\'\'')
+    && !bf3Modes.has('E\'\''), ram.active.map((x) => x.label).join(','))
+
+  // ---- 有 i 的对照：O_h ----
+  const ohIr = mod.handlers.selectionRule({ group: 'Oh', mode: 'ir' })
+  const ohRam = mod.handlers.selectionRule({ group: 'Oh', mode: 'raman' })
+  check('★ O_h 有 i ⇒ 互斥规则适用：IR 只有 T₁u，Raman 全是 g 表示',
+    ohIr.mutualExclusionApplies === true
+    && ohIr.active.map((x) => x.label).join(',') === 'T1u'
+    && ohRam.active.length > 0 && ohRam.active.every((x) => x.parity === 'g'),
+    JSON.stringify({ ir: ohIr.active, ram: ohRam.active }))
+
+  // ---- 取值域与诚实性 ----
+  check('未知群给出可用清单',
+    /没有这个点群/.test(String(mod.handlers.getCharacterTable({ group: 'Xx' }).error)))
+  check('characters 长度不符时报错并给出类顺序',
+    /个数/.test(String(mod.handlers.reduceRep({ group: 'C3v', characters: [1] }).error)))
+  check('mode 非法时如实报错',
+    /ir 或 raman/.test(String(mod.handlers.selectionRule({ group: 'C2v', mode: 'nmr' }).error)))
+  check('★ 非法表示不硬凑整数（valid=false）',
+    mod.handlers.reduceRep({ group: 'C3v', characters: [1, 0, 0] }).valid === false)
+  check('三件套都在 query 类（quiz / explain 都有 query 授权 ⇒ 两个节点都能用）',
+    ['getCharacterTable', 'reduceRep', 'selectionRule']
+      .every((n) => mod.defs.query.some((d) => d.function.name === n)))
+  /**
+   * ★ 上面那条只证明"工具在 query 类里"；这里再走一遍**真实的白名单解析**
+   *   （与 createAgentApp 的 buildRegistry 同一条路径），证明 quiz 与 explain
+   *   两个节点**确实解析得到**它们 —— 用户明确要求"quiz/explain 都能用"。
+   */
+  {
+    const names = Object.fromEntries(['read', 'query', 'hand', 'teach']
+      .map((c) => [c, (mod.defs[c] || []).map((d) => d.function.name)]))
+    const trio = ['getCharacterTable', 'reduceRep', 'selectionRule']
+    const quizNames = resolveTools('quiz', names, mod.roles)
+    const explainNames = resolveTools('explain', names, mod.roles)
+    check('quiz 节点解析出特征标表三件套（练习/判卷也能查表）',
+      trio.every((n) => quizNames.includes(n)), quizNames.join(','))
+    check('explain 节点解析出特征标表三件套（讲解能查表）',
+      trio.every((n) => explainNames.includes(n)), explainNames.join(','))
+  }
 }
 
 console.log('\n【⑥ 晶体示例走空间群（此前答出来的是假的"ERR"）】')

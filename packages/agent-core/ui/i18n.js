@@ -395,6 +395,8 @@ export const text = {
   '输出触发长度上限，正在接着写…': 'Output hit the length limit; continuing…',
   '输出仍被截断，已停止续写；可在「设置 → 输出上限」调大后重试':
     'The output is still truncated, so continuation stopped. Raise "Settings → max output tokens" and try again',
+  '输出预算已用尽，正在再要一次「只给结论」的短回答…':
+    'The output budget is exhausted; asking once more for a conclusion-only answer…',
   '已停止（本次循环剩余动作已丢弃）': 'Stopped (the remaining actions of this run were discarded)',
   '尚未配置 API Key。请点右上角「设置」填写你自己的模型密钥（BYOK，本工具不提供额度）。':
     'No API key configured yet. Open Settings (top-right) and enter your own model key '

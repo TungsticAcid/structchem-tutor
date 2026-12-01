@@ -16,8 +16,11 @@ import { createCatalog } from '../core/catalog.js'
 import { startFeynman } from '../core/feynman.js'
 import { createPerception } from '../core/perception.js'
 import { createStoryboard } from '../core/storyboard.js'
-import { createConversation, buildManifestText, composeSystemPrompt } from '../core/conversation.js'
+import { createConversation, buildManifestText, composeSystemPrompt, DEFAULT_MAX_CONTINUES } from '../core/conversation.js'
 import { createToolRegistry } from '../core/tool-registry.js'
+// ★★ 2026-12-01：通用计算工具（calc / solve）—— 评测里"没有计算工具又禁止口算"
+//   把两道题锁死（m1q3 / m3q7），这是那条出路的纯函数实现。
+import { evaluateExpression, eigenSymmetric } from '../core/calc.js'
 import { GRANT_CLASSES } from '../nodes/constraints.js'
 import { redact } from '../core/llm-client.js'
 import { createShellTools } from '../app.js'
@@ -829,7 +832,7 @@ section('conversation：循环机制 + 与 orbit 原循环的等价性')
   }
 
   // ---------------------------------------------------------------------
-  // 用例 4：长度截断 → 显式续写，超过上限则放弃（坑 5）
+  // 用例 4：长度截断 → 显式续写，超过上限则再要一轮「只给结论」（坑 5）
   // ---------------------------------------------------------------------
   {
     const script = [
@@ -841,17 +844,52 @@ section('conversation：循环机制 + 与 orbit 原循环的等价性')
     const toolExec = async () => ({ ok: true })
     const A = await runCase(() => setupOrbit(script, toolExec).deps, () => {}, script)
     const B = await runCase(() => setupMine(script, toolExec).deps, () => {}, script)
-    check('截断通知序列一致', JSON.stringify(A.events.notices) === JSON.stringify(B.events.notices),
-      `${JSON.stringify(A.events.notices)} vs ${JSON.stringify(B.events.notices)}`)
-    // 轮次：第1轮截断→续写1；第2轮截断→续写2；第3轮截断→达上限放弃。
-    // 故 'truncated' 出现 maxContinues+1 = 3 次，之后是 giveup。
-    check('截断通知出现 maxContinues+1 次',
-      B.events.notices.filter((k) => k === 'truncated').length === 3,
+    /**
+     * ★★ 2026-12-01（30 题评测）：续写次数 2→4，且**用尽后再要一轮"只给结论"**。
+     *   上游（orbit 原循环）没有这一步，所以两边的通知序列**刻意不同** ——
+     *   这里把差异写成断言，而不是让"等价性"把一次有意的行为升级掩盖掉。
+     *   ★ 30 题里 11 题正文 0 字，其中 5 题的思考已给出正确结论；这一轮就是为它们加的。
+     */
+    check('本仓续写用尽后再发一轮「只给结论」（上游没有这一步）',
+      B.events.notices.includes('conclusion_round') && !A.events.notices.includes('conclusion_round'),
+      JSON.stringify(B.events.notices))
+    check(`截断通知出现 maxContinues+1 次（默认 ${DEFAULT_MAX_CONTINUES} → ${DEFAULT_MAX_CONTINUES + 1}）`,
+      B.events.notices.filter((k) => k === 'truncated').length === DEFAULT_MAX_CONTINUES + 1,
       JSON.stringify(B.events.notices))
     check('放弃时发出 truncated_giveup', B.events.notices.includes('truncated_giveup'))
     check('截断后注入的是续写指令（user 角色）',
       B.calls[1].msgs.some((m) => m.role === 'user' && /截断/.test(m.content)))
-    check('截断用例：LLM 调用次数一致', A.calls.length === B.calls.length, `${A.calls.length} vs ${B.calls.length}`)
+    check('收尾轮的指令是「只输出最终结论」（不推导、不调工具）', (() => {
+      const last = B.calls[B.calls.length - 1]
+      const u = [...last.msgs].reverse().find((m) => m.role === 'user')
+      return !!u && /只输出最终结论/.test(u.content) && /不要调用任何工具/.test(u.content)
+    })(), JSON.stringify(B.calls[B.calls.length - 1].msgs.slice(-2)))
+    check('截断用例：本仓调用次数 = 首轮 + maxContinues + 收尾 1 轮',
+      B.calls.length === DEFAULT_MAX_CONTINUES + 2, `${A.calls.length} vs ${B.calls.length}`)
+    check('对照：上游（旧实现）2 次续写后直接放弃（3 次调用）',
+      A.calls.length === 3 && A.events.notices.includes('truncated_giveup'), String(A.calls.length))
+  }
+
+  // ---------------------------------------------------------------------
+  // 用例 4b：续写用尽后「只给结论」那一轮**成功** → 必须交付正文
+  // ---------------------------------------------------------------------
+  {
+    const script = [
+      { content: '写了一半', finishReason: 'length' },
+      { content: '再写一段', finishReason: 'length' },
+      { content: '继续', finishReason: 'length' },
+      { content: '还想写', finishReason: 'length' },
+      { content: '还在写', finishReason: 'length' },
+      { content: '结论：λ ≈ 1240 nm（教材模型值）', finishReason: 'stop' },
+    ]
+    const B = await runCase(() => setupMine(script, async () => ({ ok: true })).deps, () => {}, script)
+    check('短请求成功 ⇒ 正文里拿到结论（这正是 30 题里 11 道空回答要救回来的东西）',
+      B.events.messages.some((m) => /1240 nm/.test(String(m))),
+      JSON.stringify(B.events.messages))
+    check('拿到结论后**不再**提示「已停止续写」',
+      !B.events.notices.includes('truncated_giveup'), JSON.stringify(B.events.notices))
+    check('短暂收尾轮之后不再补发通用收尾（不重复烧调用）', B.calls.length === 6, String(B.calls.length))
+    check('finishReason 如实记录为 stop', B.events.done.finishReason === 'stop', String(B.events.done.finishReason))
   }
 
   // ---------------------------------------------------------------------
@@ -1084,6 +1122,16 @@ section('tool-registry：节点白名单在结构上生效')
     hand: [def('highlightAtoms')],
     teach: [def('generateQuiz'), def('diagnoseError')],
   }
+  // ★★ 2026-12-01：calc / solve 是**中枢**工具，随 createShellTools 一起出现；
+  //   这里顺手验一次"定义与处理器都真的接上了"（不是只在 defs 里挂了个名字）。
+  check('中枢提供 calc / solve 两个通用计算工具',
+    shellStub.defs.query.some((d) => d.function.name === 'calc')
+    && shellStub.defs.query.some((d) => d.function.name === 'solve'))
+  check('calc handler 可用（2+3*4 = 14）',
+    shellStub.handlers.calc({ expr: '2+3*4' }).value === 14,
+    JSON.stringify(shellStub.handlers.calc({ expr: '2+3*4' })))
+  check('solve handler 可用（[[0,1],[1,0]] → −1,1）',
+    shellStub.handlers.solve({ matrix: [[0, 1], [1, 0]] }).values.join(',') === '-1,1')
   // ★ 遍历 `GRANT_CLASSES`（共享常量）：别就地写死四类，漏一个会让工具静默消失。
   const tools = Object.fromEntries(GRANT_CLASSES.map((c) => [
     c, [...(shellStub.defs[c] || []), ...(moduleDefs[c] || [])],
@@ -1124,6 +1172,13 @@ section('tool-registry：节点白名单在结构上生效')
     qNames.join(','))
   check('quiz 节点定义数组里没有 hand 工具',
     !R.definitions().some((d) => ['applySceneActions', 'highlightAtoms'].includes(d.function.name)))
+  /**
+   * ★★ 2026-12-01：calc / solve 进的是 query 类（explain 要用），但出题节点必须把它们减掉 ——
+   *   能现场算出答案，与 queryOrbital / queryCrystal 被 deny 是同一条理由。
+   *   漏了这条的症状是静默的：出题节点照样"能出题"，只是模型可以顺手把答案算了。
+   */
+  check('★ quiz 节点拿不到 calc / solve（能算就等于能自答）',
+    !qNames.includes('calc') && !qNames.includes('solve'), qNames.join(','))
   check('quiz 节点执行 applySceneActions 被拒（执行期二次把关）',
     /不可用/.test((await R.execute('applySceneActions', '{}')).error))
   check('被拒时提示了当前节点与可用工具',
@@ -1167,6 +1222,8 @@ section('tool-registry：节点白名单在结构上生效')
   R.setNode('explain')
   check('explain 节点拿到 hand 工具（边讲边演示）', R.available().includes('applySceneActions'))
   check('explain 节点无 teach 工具（讲解节点不出题）', !R.available().includes('generateQuiz'))
+  check('explain 节点能用 calc / solve（只读计算，不属于 hand）',
+    R.available().includes('calc') && R.available().includes('solve'), R.available().join(','))
 
   // ---- grade：granted hand 但 deny 掉 applySceneActions ----
   R.setNode('grade')
@@ -3342,6 +3399,62 @@ section('storyboard：跨页 jump 与开新演示重置基线（回归）')
         && st.layers.includes('octahedral') && st.hidden.includes('Na'),
       JSON.stringify({ rb, state: st }))
   }
+}
+
+// ============================================================================
+section('calc / solve：通用计算（安全求值 + 实对称矩阵本征值）')
+// ============================================================================
+/**
+ * ★★ 2026-12-01（30 题评测）：m1q3 / m3q7 的失败不是"算错"，而是提示词只写了
+ *   "禁止口算"、手里又没有计算工具，模型于是把整轮预算耗在"能不能算"上。
+ *   这一节守两件事：**算得对**（数值与教材一致）与**只能算数学**
+ *   （process.exit / 属性访问 / 非白名单函数一律拒 —— 工具参数是模型生成的文本，
+ *   等价于不可信输入，绝不能用 eval）。
+ */
+{
+  check('calc 四则运算与优先级（2+3*4 = 14）',
+    evaluateExpression('2+3*4').value === 14, JSON.stringify(evaluateExpression('2+3*4')))
+  const sq = evaluateExpression('sqrt(2)')
+  check('calc 函数：sqrt(2) ≈ 1.41421', Math.abs(sq.value - 1.41421356) < 1e-6, String(sq.value))
+  check('calc 幂右结合（2^3^2 = 512）', evaluateExpression('2^3^2').value === 512)
+  check('calc 一元负号低于幂（-2^2 = -4）', evaluateExpression('-2^2').value === -4)
+  check('calc 常数与科学计数法：1.2e-3*2 = 0.0024',
+    evaluateExpression('1.2e-3*2').value === 0.0024)
+  /**
+   * ★ 这一条直接对应 m3q7：λ = h/√(m_n k T)，教材 373 K 下 226 pm。
+   *   常数若抄错（比如把 hbar 当成 h），这里会立刻红。
+   */
+  const lambda = evaluateExpression('h/sqrt(mn*k*373)')
+  check('calc 复算热中子波长 h/sqrt(mn*k*373) ≈ 2.256e-10 m（教材 226 pm）',
+    Math.abs(lambda.value - 2.2561188e-10) < 1e-15, String(lambda.value))
+  check('calc 除零返回 error（1/0，不抛异常）',
+    typeof evaluateExpression('1/0').error === 'string')
+  check('calc 拒绝任意代码：process.exit(0)', !!evaluateExpression('process.exit(0)').error)
+  check('calc 拒绝属性/全局访问：this.constructor', !!evaluateExpression('this.constructor').error)
+  check('calc 拒绝非白名单函数：alert(1)', !!evaluateExpression('alert(1)').error)
+  check('calc 拒绝非有限结果：sqrt(-1)', !!evaluateExpression('sqrt(-1)').error)
+  check('calc 空表达式报错', !!evaluateExpression('').error)
+  check('calc 缺乘号给出可行动的错误（2pi）',
+    /乘号/.test(String(evaluateExpression('2pi').error)), String(evaluateExpression('2pi').error))
+
+  // ---- solve：久期行列式 ----
+  const hf = eigenSymmetric([[-7.2, -1], [-1, -10.4]])
+  check('solve 2×2 本征值（HF：−10.687 / −6.913 eV，按能量升序）',
+    Math.abs(hf.values[0] + 10.6868) < 2e-3 && Math.abs(hf.values[1] + 6.9132) < 2e-3,
+    JSON.stringify(hf.values))
+  check('solve 返回与 values 一一对应的本征向量',
+    Array.isArray(hf.vectors) && hf.vectors.length === 2 && hf.vectors.every((v) => v.length === 2),
+    JSON.stringify(hf.vectors))
+  const two = eigenSymmetric([[0, 1], [1, 0]])
+  check('solve [[a-1,1],[1,a-1]] 型（a=1）的本征值为 −1、+1',
+    two.values[0] === -1 && two.values[1] === 1, JSON.stringify(two.values))
+  const three = eigenSymmetric([[1, 1, 0], [1, 1, 0], [0, 0, 2]])
+  check('solve 3×3 本征值（0, 2, 2）', three.values.join(',') === '0,2,2',
+    JSON.stringify(three.values))
+  check('solve 拒绝非对称矩阵（久期行列式的 H 一定对称）',
+    !!eigenSymmetric([[1, 2], [3, 4]]).error)
+  check('solve 拒绝非方阵', !!eigenSymmetric([[1, 2, 3], [4, 5, 6]]).error)
+  check('solve 拒绝非数字元素', !!eigenSymmetric([[1, 'x'], [2, 3]]).error)
 }
 
 console.log(`test-core 结果：通过 ${pass} 项，失败 ${fail} 项`)

@@ -2613,6 +2613,10 @@ let lastDemoId = null
           addChip('输出触发长度上限，正在接着写…', 'warn')
         } else if (n.kind === 'truncated_giveup') {
           addChip('输出仍被截断，已停止续写；可在「设置 → 输出上限」调大后重试', 'warn')
+        } else if (n.kind === 'conclusion_round') {
+          // ★★ 2026-12-01：续写用尽后再要一轮"只给结论"。如实告诉用户这一轮在干什么，
+          //    否则界面会停在"正在接着写…"上，用户不知道系统已经放弃长推导了。
+          addChip('输出预算已用尽，正在再要一次「只给结论」的短回答…', 'warn')
         } else if (n.kind === 'param_downgrade') {
           addChip(n.text, 'warn')
         }

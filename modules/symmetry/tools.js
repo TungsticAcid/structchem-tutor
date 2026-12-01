@@ -11,6 +11,38 @@
  */
 // 错误串会原样进**模型上下文**（不经 DOM，扫描替换够不着）⇒ 必须走 t()/tr()。
 import { t } from './i18n/index.js'
+// ★★ 2026-12-01：特征标表从"数据文件"提升为**可调用工具**。
+//   这三个函数只读 engine 里的 44 张真表，不猜、不背、不联网（见该文件头注释）。
+import {
+  characterTableFor, reduceRepresentation, selectionRuleFor,
+} from './engine/characterTableTools.js'
+
+/**
+ * 把结构化特征标表压成一段**给模型读的紧凑文本**。
+ * ★ 为什么还要文本：模型对"竖着对齐的表"最熟（它见过的特征标表都是这个形状），
+ *   纯 JSON 字段它得自己在脑子里重排一遍；两种一起给，引用时不易串行。
+ */
+function compactTableText(info) {
+  const center = info.hasInversionCenter
+    ? t('symmetry.chart.center.yes')
+    : t('symmetry.chart.center.no')
+  const lines = [t('symmetry.chart.head', {
+    group: info.group,
+    order: info.order == null ? '∞' : info.order,
+    n: info.irreps.length,
+    center,
+  })]
+  lines.push(t('symmetry.chart.classLine', {
+    classes: info.classes.map((c) => c.label).join('  '),
+  }))
+  for (const ir of info.irreps) {
+    const chars = ir.characters.map((c) => String(c).padStart(5)).join('')
+    const basis = [ir.linear, ir.quadratic].filter(Boolean).join(' ; ')
+    lines.push(`${ir.label.padEnd(6)}${chars}${basis ? '   | ' + basis : ''}`)
+  }
+  return lines.join('\n')
+}
+
 /**
  * 创建工具集。
  *
@@ -42,6 +74,31 @@ export function createSymmetryTools(facade, opts = {}) {
         + '省略 id 则用当前选中的那个。', {
         id: { type: 'string', description: '示例 id（来自 listExamples）；省略则用当前选中的' },
       }, []),
+      /**
+       * ★★ 2026-12-01：特征标表三件套。
+       *   `query` 类授权 ⇒ **quiz 与 explain 两个节点都拿得到**（两者都有 query 授权），
+       *   这正是要的：「读特征标表定 species」「约化」「判断 IR/Raman」既可能出现在讲解里，
+       *   也可能出现在练习/判卷里。它们全是只读查询，没有副作用，不必再按角色收窄。
+       *   ★ 不放进 hand：它们不动画面；也不改 descriptor 里的 hand 声明。
+       */
+      def('getCharacterTable',
+        t('symmetry.tool.getCharacterTable.desc'), {
+        group: { type: 'string', description: t('symmetry.tool.getCharacterTable.p.group') },
+      }, ['group']),
+      def('reduceRep',
+        t('symmetry.tool.reduceRep.desc'), {
+        group: { type: 'string', description: t('symmetry.tool.reduceRep.p.group') },
+        characters: {
+          type: 'array',
+          items: { type: 'number' },
+          description: t('symmetry.tool.reduceRep.p.characters'),
+        },
+      }, ['group', 'characters']),
+      def('selectionRule',
+        t('symmetry.tool.selectionRule.desc'), {
+        group: { type: 'string', description: t('symmetry.tool.selectionRule.p.group') },
+        mode: { type: 'string', enum: ['ir', 'raman'], description: t('symmetry.tool.selectionRule.p.mode') },
+      }, ['group', 'mode']),
     ],
     hand: [],
     teach: [],
@@ -130,6 +187,113 @@ export function createSymmetryTools(facade, opts = {}) {
           + '要让画面动起来，用 applySceneActions 下发动作，元素/原子的 key 就取上面的 '
           + 'elementKeys / atoms —— **不要自己编造 key**。'
           + '若要向学生解释「为什么是这个点群」，可结合 elements 里各元素的类型与方向来讲。',
+      }
+    },
+
+    /**
+     * 特征标表（44 个群，数据来自 engine/characterTables.js）。
+     * 返回结构化字段 + 一段紧凑文本；模型引用时以这里为准，不要背表。
+     */
+    getCharacterTable(p) {
+      const group = (p && p.group) || ''
+      if (!group) return { error: t('symmetry.chart.err.noGroup') }
+      const info = characterTableFor(group)
+      if (info.error) {
+        return {
+          error: t('symmetry.chart.err.unknownGroup', {
+            group, available: info.available.join(' / '),
+          }),
+        }
+      }
+      return {
+        group: info.group,
+        order: info.order,
+        classCount: info.classes.length,
+        classes: info.classes,
+        irreps: info.irreps,
+        // 「可约表示基」：x/y/z 与旋转各属于哪个不可约表示；二次型按不可约表示列出
+        coordinates: info.coordinates,
+        rotations: info.rotations,
+        quadratic: info.quadratic,
+        quadraticByFunction: info.quadraticByFunction,
+        hasInversionCenter: info.hasInversionCenter,
+        compact: compactTableText(info),
+        note: t('symmetry.chart.note.table'),
+      }
+    },
+
+    /**
+     * 约化可约表示：n_i = (1/h)Σ_C g_C·χ(C)·χ_i(C)。
+     * ★ 类的大小（g_C）直接从类名读（`2C3` → 2），不需要模型自己乘；
+     *   characters 的顺序必须与 getCharacterTable 返回的 classes 一致。
+     */
+    reduceRep(p) {
+      const group = (p && p.group) || ''
+      if (!group) return { error: t('symmetry.chart.err.noGroup') }
+      const r = reduceRepresentation(group, p && p.characters)
+      if (r.error) {
+        if (r.error === 'unknownGroup') {
+          return { error: t('symmetry.chart.err.unknownGroup', { group, available: r.available.join(' / ') }) }
+        }
+        if (r.error === 'infiniteGroup') {
+          return { error: t('symmetry.chart.err.infinite', { group: r.group }) }
+        }
+        if (r.error === 'badLength') {
+          return {
+            error: t('symmetry.chart.err.badLength', {
+              expected: r.expected, got: r.got, classes: r.classes.join('  '),
+            }),
+          }
+        }
+        if (r.error === 'badCharacters') {
+          return { error: t('symmetry.chart.err.badCharacters', { index: r.index || 1 }) }
+        }
+        return { error: t('symmetry.chart.err.unknown', { msg: r.error }) }
+      }
+      return {
+        group: r.group,
+        order: r.order,
+        decomposition: r.decomposition,
+        all: r.all,
+        // ★ valid=false 表示这组特征标不是该群的合法表示（长度对但数值不对）：
+        //   回执如实标出来，而不是把小数硬凑成整数让模型以为算对了。
+        valid: r.valid,
+        totalDim: r.totalDim,
+        note: r.valid
+          ? t('symmetry.chart.note.reduce', { order: r.order })
+          : t('symmetry.chart.note.invalid'),
+      }
+    },
+
+    /**
+     * 红外 / 拉曼活性。
+     * ★ 返回的是**该群**的全部活性不可约表示；题目若给了振动 species
+     *   （如 BF₃ 的 A₁′ + 2E′ + A₂″），请与它取交集再作答 —— 回执里也有这句提醒。
+     */
+    selectionRule(p) {
+      const group = (p && p.group) || ''
+      if (!group) return { error: t('symmetry.chart.err.noGroup') }
+      const r = selectionRuleFor(group, p && p.mode)
+      if (r.error) {
+        if (r.error === 'unknownGroup') {
+          return { error: t('symmetry.chart.err.unknownGroup', { group, available: r.available.join(' / ') }) }
+        }
+        if (r.error === 'badMode') {
+          return { error: t('symmetry.chart.err.badMode', { got: r.got }) }
+        }
+        return { error: t('symmetry.chart.err.unknown', { msg: r.error }) }
+      }
+      return {
+        group: r.group,
+        mode: r.mode,
+        active: r.active,
+        inactive: r.inactive,
+        hasInversionCenter: r.hasInversionCenter,
+        mutualExclusionApplies: r.mutualExclusionApplies,
+        note: r.mode === 'ir' ? t('symmetry.chart.note.ir') : t('symmetry.chart.note.raman'),
+        exclusionNote: r.mutualExclusionApplies
+          ? t('symmetry.chart.note.mutualYes')
+          : t('symmetry.chart.note.mutualNo'),
       }
     },
   }

@@ -36,6 +36,9 @@ import { createConversation, buildManifestText, composeSystemPrompt } from './co
 // ★ 2026-11-29：历史预算按"模型窗口"动态算（API 不提供窗口，见该模块头注释）
 import { historyBudgetFor } from './core/context-budget.js'
 import { createToolRegistry } from './core/tool-registry.js'
+// ★ 通用计算（安全表达式求值 + 实对称矩阵本征值）。放在中枢而不是某个模块：
+//   "把数值算对"与具体学科无关，轨道/对称/晶体三个模块都要用（见 core/calc.js 头注释）。
+import { evaluateExpression, eigenSymmetric } from './core/calc.js'
 import { buildNodePrompt, listNodes, NODES, GRANT_CLASSES } from './nodes/constraints.js'
 // ★ 契约已提升为独立包（packages/module-contract/），此处用固定深度的相对路径引用
 //   ——不用 alias，是为了让 packages/ 被原样复制到下游镜像时这条路径依然成立。
@@ -183,6 +186,25 @@ export function createShellTools(ctx) {
       def('loadSkill', t('agent.tool.loadSkill.desc'), {
         name: { type: 'string', description: t('agent.tool.loadSkill.name') },
       }, ['name']),
+      /**
+       * ★★ 2026-12-01（30 题评测：m1q3 / m3q7 卡在"没有计算工具、又禁止口算"上）：
+       *   两个**只读**的通用计算工具。它们进 query 类（不是 hand）：
+       *     · explain 节点有 query 授权 → 讲解时随时能算；
+       *     · route / proactive 也拿得到 —— 只读工具没有任何副作用，给它们无害；
+       *     · quiz 节点虽然也有 query 授权，但**在 constraints 里被 deny**：
+       *       出题节点能算就等于能自答（与 queryCrystal 被 deny 同一条理由）。
+       */
+      def('calc', t('agent.tool.calc.desc'), {
+        expr: { type: 'string', description: t('agent.tool.calc.expr') },
+        unit: { type: 'string', description: t('agent.tool.calc.unit') },
+      }, ['expr']),
+      def('solve', t('agent.tool.solve.desc'), {
+        matrix: {
+          type: 'array',
+          description: t('agent.tool.solve.matrix'),
+          items: { type: 'array', items: { type: 'number' } },
+        },
+      }, ['matrix']),
       // 演示脚本由**模块**提供（见契约的 demos 字段）；模块没提供则本工具不存在
       ...(demos ? [def('listDemos', t('agent.tool.listDemos.desc'), {})] : []),
       /**
@@ -331,6 +353,36 @@ export function createShellTools(ctx) {
     loadSkill(p) {
       const s = ctx.skills.load(p && p.name)
       return s || { error: t('agent.tool.loadSkill.notFound', { name: p && p.name }) }
+    },
+    /**
+     * 通用计算器。★★ 这里**不拼表达式、不做单位换算**，只把 (expr, unit) 交给
+     * core/calc.js 的安全求值器 —— 所有校验都在那边，工具层只负责回执形状。
+     * ★ 返回里带 expression（模型原式）与 unit：模型下一轮写正文时可以直接引用，
+     *   不必从历史里回翻参数（真机上它常把 unit 写丢）。
+     */
+    calc(p) {
+      const expr = p && p.expr
+      const r = evaluateExpression(expr)
+      if (r.error) return { error: r.error }
+      return {
+        expression: String(expr),
+        value: r.value,
+        unit: (p && p.unit) || null,
+        note: t('agent.tool.calc.note'),
+      }
+    },
+    /**
+     * 实对称矩阵本征值。★ 向量按行返回（每个本征向量一行），与 values 一一对应；
+     * 符号任意 —— 回执里明说，免得模型把 ±v 当成两组不同答案。
+     */
+    solve(p) {
+      const r = eigenSymmetric(p && p.matrix)
+      if (r.error) return { error: r.error }
+      return {
+        values: r.values,
+        vectors: r.vectors,
+        order: t('agent.tool.solve.order'),
+      }
     },
     async applySceneActions(p) {
       const a = active()

@@ -53,6 +53,18 @@ export const zh = {
     + '演示是加深理解的手段，**不能代替回答**——只排演示、不给结论，学生看完仍然不知道答案。'
     + '★ 反问的难度不得高于学生问的问题：他问「是什么」，就先告诉他是什么，再视情况追问。'
     /**
+     * ★★ 2026-12-01（30 题评测：11/30 的正文被截断成 0 字，其中 5 题思考里其实已有正确结论）：
+     *   模型习惯"先推完再总结"，而长推导把输出预算吃掉之后，结论正好落在被截断的那一段。
+     *   ⇒ 把次序再钉死一次：**结论先写出去**。这不是格式偏好 —— 它是"截断时学生是否拿到答案"
+     *     的唯一保证（配合 conversation.js 的 truncated 收尾轮，两条一起兜）。
+     * ★ 同一次评测还暴露了另一类死锁（m1q3/m3q7）：提示里只有"禁止口算"、没有给出路，
+     *   模型于是整轮纠结"没有工具能不能算"。现在中枢有 calc/solve，规则改成"能用就用"。
+     */
+    + '★ **先给结论**：回答开头先给 2–3 行结论（含关键数值与单位），再展开推导、演示与解释；'
+    + '不要把结论留到最后——长推导一旦被输出上限截断，学生至少要先看到答案。'
+    + '★ 数值**能用 calc / solve 就先用它们算**（表达式求值、矩阵本征值）；'
+    + '确实没有对应工具时，明确说明这是近似估算并给出算式，**不要因为"没有专用工具"就不算**。'
+    /**
      * ★★ 同一个十问里，"我这样想对吗？"这一问最典型：模型给了两张数据的对比表、
      *   却**始终没有说"对不对"**（学生看完仍然不确定自己的理解错在哪）。
      *   这正是"符合学生学习规律"的底线：先给判定，再给证据。
@@ -101,7 +113,8 @@ export const zh = {
     + '讲「操作数 ≠ 元素数」时别写成「把元素全部隐去…」（隐去对称元素就什么都不剩，句子自相矛盾）；'
     + '要说"画面上只画出 **1 个**对称元素（那根 C₂ 轴），而它的群阶是 **2** —— '
     + '因为 E 也是一个操作，而 E 不占任何对称元素"。',
-  'shell.prompt.roleCrystal': '涉及配位数、空隙数、晶胞参数、密度等一切数值，必须用 queryCrystal 取得，不要口算。'
+  'shell.prompt.roleCrystal': '配位数、空隙数、晶胞参数、密度等**模块内数据**，用 queryCrystal 取得，不要口算；'
+    + '要代入数值做计算（密度、Bragg、面间距…）时用 calc / solve（久期行列式用 solve），也不要口算。'
     /**
      * ★★ 2026-12-05（用户问："「NaCl 自己没有空隙图层」可以说吗？"）：
      *   **不能说**——那是软件界面的说法，不是化学说法。学生该听到的是：
@@ -160,7 +173,8 @@ export const zh = {
     + '也**不要**在正文里自己编题：'
     + '题干与选项必须来自 generateQuiz，答案由程序冻结，否则学生没有题目卡、也无法判分。'
     + '★ 想让学生从任何角度看，可用 setRotation 指定角度或 setAutoRotate 让它慢慢转；默认关闭，讲完请关掉。',
-  'shell.prompt.roleOrbit': '节面数、径向峰位、能级、简并度等一切数值必须用 queryOrbital 取得，不要凭记忆或口算。',
+  'shell.prompt.roleOrbit': '节面数、径向峰位、能级、简并度等**模块内数据**用 queryOrbital 取得，不要凭记忆；'
+    + '要代入数值算（势箱能级、德布罗意波长、归一化常数…）时用 calc（久期行列式用 solve），不要口算。',
   /**
    * ★★ 2026-10-14（用户两条）：① "甲烷对称元素全部显示出来有点乱，智能体应避免把对称元素
    *   很多的点群的所有对称元素同时列出"；② 图 2 里"先切分子、再引用新分子的元素 key"被拒。
@@ -171,6 +185,8 @@ export const zh = {
    *   ⇒ 解决办法是**分两批**：先切分子，等它真生效后再下发引用新分子元素的那几步。
    */
   'shell.prompt.roleSymmetry': '点群符号与对称元素清单一律用 queryPointGroup 取得；晶体示例走空间群（同一条命令）。'
+    + '★ 特征标表、可约表示约化、红外/拉曼活性用 getCharacterTable / reduceRep / selectionRule 取，**不要背表**'
+    + '（背错了看不出来，而这些数据就在本地）；需要代入数值时用 calc / solve。'
     + '★ 对称元素多的点群（甲烷 Td 有 16 个）**不要「一键全部显示」** —— 画面会糊成一片；'
     + '按**族**演示（四根 C₃ → 三根 C₂ → 三根 S₄ → 六个 σ_d），或只显示正在讲的那一类。'
     + '★ 同一条演示里**先「切换分子」、再引用该分子特有的元素 key** 会被拒（整批校验用的是**当前**分子的元素表）；'
@@ -379,6 +395,8 @@ export const en = {
     + 'the tools) and only then queue the demo. A demo is a means of deepening understanding, NOT a substitute '
     + 'for the answer — a demo without a conclusion leaves the student without an answer. '
     + '★ A follow-up question must never be harder than the question asked: if they ask "what is it", tell them first. '
+    + '★ **Give the conclusion first**: open with a 2–3 line conclusion (key numbers with units), then expand the derivation, demonstration and explanation; never leave the conclusion to the end — if a long derivation is cut off by the output limit, the student must already have the answer. '
+    + '★ Compute numbers **with calc / solve whenever possible** (expression evaluation, matrix eigenvalues); if no suitable tool exists, say explicitly that it is an approximate estimate and show the formula — never refuse to compute just because there is no dedicated tool. '
     + '★ A cross-module question (touching two modules, e.g. "is 3p_z related to the symmetry of water"): the two views '
     + 'CANNOT be on screen at the same time, so say clearly which side you are demonstrating, give the other side\'s '
     + 'key conclusion in words, and offer to switch to the other module and demonstrate it as well — never present one '
@@ -410,8 +428,9 @@ export const en = {
     + 'dispatched this round. A plan written in your reasoning is not an action: if you want to '
     + 'play a symmetry operation, it must be in this round\'s applySceneActions (split into two '
     + 'batches if whole-batch validation blocks it) — otherwise do not tell the student it is queued.',
-  'shell.prompt.roleCrystal': 'For any number — coordination number, void count, cell parameters, density — '
-    + 'obtain it with queryCrystal. Never compute or recall it yourself. '
+  'shell.prompt.roleCrystal': 'For module data — coordination number, void count, cell parameters, density — '
+    + 'use queryCrystal, not mental arithmetic. '
+    + 'For any calculation that plugs in numbers (density, Bragg, interplanar spacing…) use calc / solve (solve for secular determinants), again not mental arithmetic. '
     /**
      * ★ Same rule as the Chinese block above: "NaCl has no void layer" is a statement about the
      *   **software**, not about the chemistry. Students must hear that those positions are **not
@@ -476,10 +495,14 @@ export const en = {
     + 'generateQuiz so the answer is frozen by code — otherwise the student gets no question card and no marking. '
     + '★ To let the student look from any angle, use setRotation with explicit angles or setAutoRotate to let it turn slowly; '
     + 'it is off by default, so switch it off when you are done.',
-  'shell.prompt.roleOrbit': 'For any number — node count, radial peak positions, energy levels, degeneracy — '
-    + 'obtain it with queryOrbital. Never rely on memory or mental arithmetic.',
+  'shell.prompt.roleOrbit': 'For module data — node count, radial peak positions, energy levels, degeneracy — '
+    + 'use queryOrbital, not memory. '
+    + 'For any calculation that plugs in numbers (box levels, de Broglie wavelength, normalisation constants…) use calc (solve for secular determinants), again not mental arithmetic.',
   'shell.prompt.roleSymmetry': 'Always obtain point-group symbols and symmetry-element lists with queryPointGroup; '
     + 'crystal examples go through the space group (same command). '
+    + '★ Get character tables, reducible-representation reductions and IR/Raman activity from '
+    + 'getCharacterTable / reduceRep / selectionRule, **never from memory** (a misremembered table is '
+    + 'undetectable, and the data is right here); use calc / solve when numbers must be plugged in. '
     + '★ For element-rich point groups (methane Td has 16 elements) **never switch them all on at once** — '
     + 'the view turns to mush; demonstrate **family by family** (four C₃ → three C₂ → three S₄ → six σ_d), '
     + 'or show only the family you are talking about. '

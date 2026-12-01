@@ -70,7 +70,13 @@ export const GRANT_CLASSES = ['read', 'query', 'hand', 'teach']
 
 export const CORE_TOOLS = {
   read: ['getSnapshot'],
-  query: ['listSceneActions', 'loadKnowledge', 'loadSkill', 'listDemos', 'declareIntent'],
+  /**
+   * ★★ 2026-12-01：`calc` / `solve` 是**只读**的通用计算工具（见 core/calc.js）。
+   *   归 query 而不是 hand：它们不改变任何画面，任何"要算一个数"的节点都该能用。
+   *   ★ 但 quiz 节点在下面显式 deny 掉它们 —— 出题节点能算就等于能自答，
+   *     与 queryCrystal / queryOrbital 被 deny 是同一条理由。
+   */
+  query: ['listSceneActions', 'loadKnowledge', 'loadSkill', 'listDemos', 'declareIntent', 'calc', 'solve'],
   hand: ['applySceneActions', 'playDemo', 'replayDemo', 'reviseDemo', 'navigateTo'],
   teach: [],
 }
@@ -252,7 +258,13 @@ export const NODES = {
      *   （守它的断言见 tools/test-core.mjs 与 tools/test-app.mjs 的 quiz 段。）
      */
     deny: ['queryCrystal', 'getCrystalDetail', 'compareCrystals',
-      'queryOrbital', 'queryPointGroup', 'loadKnowledge'],
+      'queryOrbital', 'queryPointGroup', 'loadKnowledge',
+      /**
+       * ★★ 2026-12-01：`calc` / `solve` 也是"一算就出答案"的工具 —— 出题节点留着它们，
+       *   模型可以现场把答案算出来（与 queryOrbital 同一条理由）。
+       *   ★ 它们进的是 query 类（explain 要有），所以只能在这里按名字减掉。
+       */
+      'calc', 'solve'],
     get input() {
       return [t('agent.node.quiz.input0'), t('agent.node.quiz.input1'), t('agent.node.quiz.input2')]
     },

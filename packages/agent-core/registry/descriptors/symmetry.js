@@ -1,22 +1,21 @@
 /**
  * symmetry.js — 分子对称性模块描述
  *
- * ★ 本模块当前状态（2026-09-24 实测）：
+ * ★ 本模块当前状态（2026-12-01 复核）：
  *   · 引擎是**真实的高质量资产**：点群识别 46 个群、特征标表 44 个群，
  *     无 DOM 依赖、Node 可跑，且有断言 19 个分子的回归测试
  *     （projects/symmetry/H5/test/verify-logic.mjs，从小程序副本移来）。
- *   · 但**零智能体、零知识条目、零工具贡献**——接入成本高于另两个模块。
+ *   · 工具层已齐：查询五件套 + 练习闭环四件套 + 特征标表三件套（2026-12-01 落地）。
  *   · 它的知识域与 crystal 在"对称性"上重叠，是总知识库 shared 应优先建设的原因。
  *
  * ★ 工具声明的约定（B5 对账后确立，三份 descriptor 一致）：
  *   `tools` 只放**已实现**的工具；未实现的进 `plannedTools`，不参与白名单解析。
- *   故本模块 tools 为空——如实声明。
  *
  * ★ `plannedCapabilities`：`capabilities` 是路由依据（描述"该问我什么"），
- *   其中尚未实现的能力必须在此登记，以免被误认为已可用。对账时发现的偏差正是
- *   这里：`applications`（红外/拉曼活性、手性、偶极矩、分子振动）此前只有声明、
- *   没有任何代码。用户已确认红外与拉曼纳入范围（重构计划阶段 C 的 P4），故保留
- *   声明并在此登记为待实现。
+ *   其中尚未实现的能力必须在此登记，以免被误认为已可用。
+ *   `applications`（红外/拉曼活性、手性、偶极矩、分子振动）此前只有声明、没有任何代码。
+ *   2026-12-01 已落地**红外/拉曼活性**（selectionRule）与**特征标表/约化**；手性与偶极矩
+ *   仍无代码，故这条声明保留 —— 它是"该能力整体尚未补齐"的如实标记，不是逐项清单。
  */
 // ★ 路由关键词是**数据**不是文案：中英并列表见 packages/agent-core/i18n.js 的 `keywords`。
 import { keywords } from '../../i18n.js'
@@ -60,7 +59,11 @@ export default {
   //   "已实现的工具都已在 descriptor 里声明"当场报出这四项漏声明。
   tools: {
     read: [],
-    query: ['listExamples', 'queryPointGroup'],
+    // ★★ 2026-12-01：`getCharacterTable` 从 plannedTools 落地（44 张真表本来就在仓库里，
+    //   模型却只能凭记忆回答 —— 模块二 #4/#5/#8/#9/#10 五题全靠背表，不可依赖）。
+    //   同时新增 reduceRep（约化）与 selectionRule（红外/拉曼活性）。
+    //   三者都是**只读查询**，归 query 类 ⇒ quiz 与 explain 两个节点都拿得到。
+    query: ['listExamples', 'queryPointGroup', 'getCharacterTable', 'reduceRep', 'selectionRule'],
     hand: [],
     teach: ['generateQuestion', 'explainConcept', 'recommendNext', 'updateMastery'],
   },
@@ -78,7 +81,10 @@ export default {
    */
   plannedTools: {
     read: [],
-    query: ['getCharacterTable', 'detectPointGroup'],
+    // ★ 2026-12-01：`getCharacterTable` 已实现并移入 tools.query。
+    //   仅剩 `detectPointGroup` 未落地（点群识别现在走 queryPointGroup，它其实已覆盖该能力，
+    //   只是名字不同；等确认没有调用方后再决定删还是补）。
+    query: ['detectPointGroup'],
     /**
      * ★ 本模块的画面现在**动不了**，这是**实质缺陷**——但缺的不是"工具"而是**动作**：
      *   中枢工具 `applySceneActions` 早就在了，它按当前模块的**动作词汇表**下发；
