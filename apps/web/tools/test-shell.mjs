@@ -1144,6 +1144,32 @@ console.log('【⑫ 每个前端源文件都能被真正的解析器读通】')
       && /\.ct-scrollbar-thumb \{/.test(symFlat)
       && /ct-scrollbar/.test(symInfo) && /pointermove/.test(symInfo),
       '★ 特征标表超出面板宽度时可横向滚动（表格 max-content + 始终可见的自定义滚动条，可拖动）')
+
+    /**
+     * ★★ 2026-12-02（用户："智能体侧边栏打开后，顶部工具条压住左侧卡片"）：
+     *
+     *   根因是**两个绝对定位浮层之间的写死像素约定**：卡片 top:68px，而 68 =
+     *   12（顶栏上边距）+ 55（单行顶栏）+ 1。顶栏一旦换行（智能体抽屉占掉右边一条、
+     *   窗口变窄、壳又往顶栏里塞了「门户」「图片」两个按钮），高度就变成 93/100/176，
+     *   卡片却还在 68 ⇒ 顶栏下沿压住卡片头部（实测 1265x895 + 抽屉打开：顶栏
+     *   12→112、卡片 68，重叠 44px，"甲烷"那一行标题被吃掉）。
+     *
+     *   修法：让顶栏与内容区**参与同一套流式布局**（flex 列）——高度由布局自己回答，
+     *   不写死任何"顶栏有多高"。守卫钉住这三条，任何一条退回写死像素，症状就会原样回来：
+     *     ① .sym-page 是 flex 列；② 顶栏不再绝对定位；③ 卡片没有写死的 top。
+     *   ★ 判据先剥注释：本轮解释"原写法"时注释里就带着 `top:68px`，不剥会自己报红
+     *     （与 tokens.css 的 prefers-color-scheme 棘轮踩的是同一个坑）。
+     */
+    const symNoComments = symMarkup
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\s+/g, ' ')
+    ok(/\.sym-page \{[^}]*display: flex; flex-direction: column/.test(symNoComments),
+      '对称页根是 flex 列（顶栏换行时下面的内容跟着下移）')
+    ok(/#toolbar \{[^}]*position: relative/.test(symNoComments)
+      && !/#toolbar \{[^}]*position: absolute/.test(symNoComments),
+      '对称页顶栏参与流式布局（不是三边钉死的绝对定位浮层）')
+    ok(!/#info-panel \{[^}]*\btop:\s*-?\d/.test(symNoComments),
+      '对称页左卡片不靠写死的 top 定位（否则顶栏一换行就压住它）')
   }
 }
 

@@ -48,7 +48,33 @@ export const SYMMETRY_CSS = `    .sym-page {
     }
     * { margin: 0; padding: 0; box-sizing: border-box; }
     /* ★ 原本是 html/body/#app —— 收进页面根：壳的 body 不能被某个页面锁死滚动 */
-    .sym-page { position: relative; width: 100%; height: 100%; overflow: hidden; }
+    /**
+     * ★★ 2026-12-02（用户："智能体侧边栏打开后，顶部工具条压住左侧卡片"）：
+     *
+     *   缺陷：顶栏与左侧卡片**都是绝对定位浮层**，两者的相对位置靠写死的像素假设维持 ——
+     *     顶栏 top:12px、卡片 top:68px（= 12 + 单行顶栏 55 + 1）。
+     *   一旦顶栏**换行**（智能体抽屉占掉右侧一条、窗口变窄、或者壳往顶栏里塞了
+     *   「门户」「图片」按钮），它的高度就从 55 涨到 93/100/176，而卡片的 top 还是 68
+     *   ⇒ 顶栏下沿压到卡片头上（实测 1265x895 + 抽屉打开：顶栏 12→112，卡片 68，
+     *   重叠 44px，卡的标题被吃掉了）。而顶栏 z-index 30 > 卡片 10，所以表现为"标题被裁"
+     *   ——把 z-index 调过来只会把顶栏埋到卡片底下，是另一种坏。
+     *
+     *   ⇒ 改法是**让两者参与同一套流式布局**（这里不再用 z-index 兜）：
+     *     页面根变成 flex 列：顶栏（auto 高）→ 内容区（吃掉剩余高度）。
+     *     顶栏换几行，卡片就跟着下移几行 —— 不需要"顶栏最多一行"这个前提。
+     *   ★ 画布仍是 inset:0 的绝对定位（见 #viewer-container）：绝对定位的包含块是
+     *     **内边距盒**，所以下面的 padding 不会把画布挤小，三维视图依旧铺满整屏、
+     *     从顶栏底下穿过。
+     *   ★ 内边距 + gap 的取值是**照旧布局反推**的，单行顶栏时与原值逐像素一致：
+     *     顶栏 top 12、卡片 top 12+55+1=68、卡片底边留 22（原 max-height: calc(100% - 90px)）、
+     *     左右各 12。
+     */
+    .sym-page {
+      position: relative; width: 100%; height: 100%; overflow: hidden;
+      display: flex; flex-direction: column;
+      padding: 12px 12px 22px;
+      gap: 1px;
+    }
     /* ★ 原本写在 body 上：会覆盖壳的主题底色。改为页面根，并跟随主题令牌 */
     .sym-page {
       background: var(--bg, #eeeeee);
@@ -67,13 +93,19 @@ export const SYMMETRY_CSS = `    .sym-page {
 
     /* 顶部工具栏 */
     #toolbar {
-      position: absolute;
-      top: 12px; left: 12px; right: 12px;
+      /* ★ 不再是 top/left/right 三边钉死的浮层：它是 .sym-page 这一列里的**第一行**，
+         高度由内容（含换行）自己决定，下面的卡片由 flex 排在它下面（见 .sym-page）。
+         position:relative 仍要留着 —— 下拉列表 .es-list 与被移进来的 #settings-panel
+         都以它为包含块，且 z-index:30 让它们压在卡片之上。 */
+      position: relative;
+      flex: 0 0 auto;
       display: flex; align-items: center; gap: 10px;
       /* ★ 允许换行：中文的「对称元素 / 标签 / 辅助几何 / 原子标签 / 设置」在窄屏能排一行，
        *   英文（Symmetry elements / Labels / Aux geometry / Atom labels / Settings）
-       *   会一路挤出右边界 —— 而 #toolbar 是绝对定位浮层，溢出的按钮**没有任何滚动条能救**
-       *   （实测 420px 下 5 个开关全部 right-out）。换行是这里唯一不损失可发现性的做法。 */
+       *   会一路挤出右边界 —— 顶栏里没有滚动条，溢出的按钮**没有任何办法能救**
+       *   （实测 420px 下 5 个开关全部 right-out）。换行是这里唯一不损失可发现性的做法。
+       *   ★ 换行后高度会变（55 → 93/100/176）：正因为它现在**参与流式布局**，
+       *     下面的卡片会跟着下移，不会再被压住（见 .sym-page 的说明）。 */
       flex-wrap: wrap;
       padding: 8px 12px;
       background: var(--panel-bg);
@@ -140,9 +172,38 @@ export const SYMMETRY_CSS = `    .sym-page {
     .example-select .es-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
     /* 信息面板 */
+    /**
+     * ★★ 2026-12-02：内容区（顶栏之下、剩下的整块）—— 左侧卡片与右侧设置浮窗都挂在这里。
+     *
+     *   为什么要有这一层：
+     *     · 卡片要排在**顶栏的实际下沿**之后 —— 它自己是这一列的 flex 项，
+     *       所以顶栏换行变高时它自动跟着下移，不需要任何写死的 top；
+     *     · 设置面板仍是**浮层**（打开时不该把卡片推下去），但要贴着内容区右上角 ——
+     *       以这一层为包含块（position:relative）写 top:0; right:0 即可，
+     *       "顶栏有多高"这件事就只由布局本身回答。
+     *   高度用 flex:1 1 auto + min-height:0：顶栏再高也只会把这一层压小，
+     *   不会把卡片挤出页面（卡片 max-height:100% 之后自己滚动）。
+     */
+    .sym-main {
+      position: relative;
+      display: flex;
+      align-items: flex-start;
+      flex: 1 1 auto;
+      min-height: 0;
+      min-width: 0;
+    }
     #info-panel {
-      position: absolute;
-      top: 68px; left: 12px;
+      /**
+       * ★★ 2026-12-02：不再是 top:68px / left:12px 的绝对定位浮层，而是 .sym-main
+       *   这一行里的**第一个格子**（顶上由顶栏的实际高度决定，见 .sym-page）。
+       *   - 宽度仍是 330px；高度改为"内容多高就多高，最多到内容区可用高度"，
+       *     超了自己滚动（原来是 max-height: calc(100% - 90px)，那个 90 同样是对
+       *     "顶栏只有一行"的写死假设）。
+       */
+      position: relative;
+      flex: 0 0 auto;
+      max-height: 100%;
+      min-height: 0;
       /**
        * ★★ 2026-10-15（用户："点群观鉴左边浮窗宽度增加 10%"）：300 → 330px。
        *   同一轮本页字号整体提到 125%（见各处 font-size 的 rem 值）——
@@ -152,7 +213,6 @@ export const SYMMETRY_CSS = `    .sym-page {
        *   ★ 本文件是模板串：注释里不能出现反引号（本仓已栽过多次，本轮就在这里栽过一次）。
        */
       width: 330px;
-      max-height: calc(100% - 90px);
       overflow-y: auto;
       background: var(--panel-bg);
       color: var(--panel-fg);
@@ -209,10 +269,14 @@ export const SYMMETRY_CSS = `    .sym-page {
 
     /* 设置面板 */
     #settings-panel {
+      /* ★ 2026-12-02：仍是不占位的浮层，但锚点从"视口 + 写死的 68px"改成
+         .sym-main 的右上角 —— 顶栏换行变高时它跟着下移，不会被顶栏压住。
+         原来那条 max-height: calc(100% - 90px) 里的 90 也是同一个写死假设，
+         现在 100% 已经是"内容区可用高度"，不需要再减。 */
       position: absolute;
-      top: 68px; right: 12px;
+      top: 0; right: 0;
       width: 240px;
-      max-height: calc(100% - 90px);
+      max-height: 100%;
       overflow-y: auto;
       background: var(--panel-bg);
       color: var(--panel-fg);
@@ -388,16 +452,16 @@ export const SYMMETRY_CSS = `    .sym-page {
      * 打开智能体时给抽屉让出右侧一条（用户报：整合体里的板块不缩，
      * 顶栏与设置面板被压住）
      *
-     * ★ 本页是"整屏舞台 + 绝对定位浮层"，而且 —— 关键 —— .sym-page
-     *   这个根节点**没有 position**，所以那些浮层锚的是**视口**：给根节点加 padding 推不动它们。
-     *   因此逐个改锚点：三维舞台、顶栏、设置面板让出抽屉宽，
-     *   居中提示与播放条的中点也跟着左移。
-     * ★ 不要为了"省事"给 .sym-page 加 position:relative —— 那个根节点没有确定高度，
-     *   一旦成为包含块，inset:0 的一串绝对定位子元素会当场塌成 0 高。
+     * ★★ 2026-12-02：让位的写法跟着布局一起改了。
+     *   改之前：顶栏/设置面板是绝对定位浮层，只能逐个写 right: 抽屉宽 + 12
+     *   （写死三处锚点）。改之后：顶栏与内容区都是 .sym-page 里的 flex 项，
+     *   给**页面根**加一条 padding-right 就同时推开了它们（一处说话）。
+     *   ★ 这条 padding **不会**把三维画布挤小：画布是 inset:0 的绝对定位元素，
+     *     包含块是内边距盒 —— 内边距不参与它的尺寸（所以下面单独给
+     *     #viewer-container 写 right，那才是画布的让位量）。
      * ------------------------------------------------------------------ */
     body.agent-open #viewer-container { right: var(--agent-w, 440px); }
-    body.agent-open #toolbar { right: calc(var(--agent-w, 440px) + 12px); }
-    body.agent-open #settings-panel { right: calc(var(--agent-w, 440px) + 12px); }
+    body.agent-open .sym-page { padding-right: calc(var(--agent-w, 440px) + 12px); }
     body.agent-open #hint,
     body.agent-open #anim-progress-wrap {
       left: calc((100vw - var(--agent-w, 440px)) / 2);
@@ -405,8 +469,7 @@ export const SYMMETRY_CSS = `    .sym-page {
     /* 窄屏：抽屉从底部弹出，不左右压缩 */
     @media (max-width: 900px) {
       body.agent-open #viewer-container { right: 0; }
-      body.agent-open #toolbar,
-      body.agent-open #settings-panel { right: 12px; }
+      body.agent-open .sym-page { padding-right: 12px; }
       body.agent-open #hint,
       body.agent-open #anim-progress-wrap { left: 50%; }
     }
@@ -437,6 +500,10 @@ export const SYMMETRY_HTML = `  <div class="sym-page">
       <button id="settings-btn" data-i18n-title="tool.settingsTitle" title="自定义外观与颜色"><span data-i18n="tool.settings">设置</span></button>
     </div>
 
+    <!-- 内容区（顶栏之下）：左侧信息面板 + 右上设置浮层。
+         ★ 2026-12-02：这一层是为布局加的（见 .sym-main 的说明）——
+           卡片靠它排在顶栏的实际下沿之后，设置浮层靠它贴住内容区右上角。 -->
+    <div class="sym-main">
     <!-- 信息面板 -->
     <div id="info-panel">
       <div class="struct-title" id="struct-title">—</div>
@@ -480,6 +547,7 @@ export const SYMMETRY_HTML = `  <div class="sym-page">
         <button id="set-reset" class="danger"><span data-i18n="set.reset">恢复默认设置</span></button>
       </div>
     </div>
+    </div><!-- /.sym-main -->
 
     <div id="hint" data-i18n="hint">左键拖动旋转 · 右键拖动平移 · 滚轮缩放 · 双击复位</div>
     <div id="anim-progress-wrap" hidden>
